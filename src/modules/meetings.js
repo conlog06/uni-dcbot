@@ -1,7 +1,8 @@
-// Lerntermine: /termine hinzufuegen|liste|absagen. Unter jedem Termin gibt es „Teilnehmen“.
+// Lerntermine über das Panel im Termin-Kanal oder /termine hinzufuegen|liste|absagen. Unter jedem Termin gibt es „Teilnehmen“.
+// Das Panel bleibt immer die unterste Nachricht im Kanal.
 // 5 Minuten vorher entsteht automatisch ein Lernraum und alle Teilnehmer werden erwähnt.
 "use strict";
-const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
+const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } = require("discord.js");
 
 const MIN = 60e3, BEFORE = 5 * MIN;
 const WAIT = 30 * MIN; // so lange nach Beginn bleibt ein leerer Raum stehen
@@ -11,7 +12,7 @@ const MAX_OPEN = 5;    // offene Termine pro Person
 module.exports = ctx => {
   const { client, config, store, util, errors } = ctx;
   const ranks = require("../ranks")(config);
-  const data = store.get("meetings", { next: 1, items: {} }); // Nr. → { topic, info, at, host, users, channel, message, status, room }
+  const data = store.get("meetings", { next: 1, items: {} }); // panel: { channel, message }, items: Nr. → { topic, info, at, host, users, channel, message, status, room }
   const save = () => store.set("meetings", data);
   const open = () => Object.entries(data.items).filter(([, t]) => t.status === "open").sort((a, b) => a[1].at - b[1].at);
   const unix = t => Math.floor(t.at / 1000);
@@ -54,6 +55,31 @@ module.exports = ctx => {
     if (!users.length) return;
     const ch = await util.channel(client, t.channel) || await home(), some = users.slice(0, 80);
     if (ch) await ch.send({ content: `${text}\n${some.map(u => `<@${u}>`).join(" ")}`, allowedMentions: { users: some } });
+    await showPanel(true);
+  }
+
+  // ---------------------------------------------------------------- Panel
+
+  const panel = () => ({ embeds: [util.embed("📆 Zusammen lernen", [
+    "Klick auf **Termin erstellen** und trag Thema, Datum und Uhrzeit ein. Andere sagen dann mit **Teilnehmen** zu.", "",
+    "> 5 Minuten vorher öffnet sich automatisch ein Lernraum, und alle Teilnehmer werden erwähnt."].join("\n")).setTimestamp(null)],
+    components: [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId("termine:new").setLabel("Termin erstellen").setEmoji("➕").setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId("termine:list").setLabel("Alle Termine").setEmoji("📋").setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId("termine:mine").setLabel("Meine Termine").setEmoji("🙋").setStyle(ButtonStyle.Secondary))] });
+
+  let queue = Promise.resolve();
+  /** Panel posten bzw. aktualisieren. toBottom: neu posten, wenn darunter etwas dazugekommen ist */
+  function showPanel(toBottom) {
+    queue = queue.then(async () => {
+      const ch = await util.channel(client, config.channels.meetings);
+      if (!ch) return;
+      const old = data.panel?.channel === ch.id ? await ch.messages.fetch(data.panel.message).catch(() => null) : null;
+      if (old && !toBottom) return void await old.edit(panel());
+      data.panel = { channel: ch.id, message: (await ch.send(panel())).id }; save();
+      if (old) await old.delete().catch(() => {});
+    }).catch(e => errors.log("Termin-Panel", e));
+    return queue;
   }
 
   // ---------------------------------------------------------------- Zeitplan
@@ -107,6 +133,34 @@ module.exports = ctx => {
     return ctx.modules.uni.parseDate(date, /^\d{1,2}$/.test(t) ? `${t}:00` : t);
   }
 
+  /** Anstehende Termine; mit user nur die, bei denen er dabei ist oder die er erstellt hat */
+  function overview(i, user) {
+    const list = open().filter(([, t]) => !user || t.host === user || t.users.includes(user));
+    return { flags: 64, embeds: [util.embed(user ? "🙋 Deine Termine" : "📆 Lerntermine", list.length ? list.map(([no, t]) =>
+      `**${util.clean(t.topic)}** – <t:${unix(t)}:F>\n\`Nr. ${no}\` · ${t.users.length} dabei · https://discord.com/channels/${i.guildId}/${t.channel}/${t.message}`).join("\n\n").slice(0, 3900)
+      : user ? "Du bist bei keinem Termin dabei." : "Noch nichts geplant.")] };
+  }
+
+  /** Termin prüfen und posten (aus dem Formular oder /termine hinzufuegen) */
+  async function add(i, { topic, date, time, info }) {
+    const reply = content => i.reply({ content, flags: 64, allowedMentions: { parse: [] } });
+    topic = topic.trim();
+    if (!topic) return reply("❌ Das Thema fehlt.");
+    const at = when(date, time);
+    if (at === null) return reply("❌ Datum wie `heute`, `morgen` oder `05.01.`, Uhrzeit wie `18:30`.");
+    if (at <= Date.now()) return reply("❌ Der Zeitpunkt ist schon vorbei.");
+    if (at - Date.now() > 180 * 86400e3) return reply("❌ Höchstens 6 Monate im Voraus.");
+    if (open().filter(([, t]) => t.host === i.user.id).length >= MAX_OPEN) return reply(`❌ Du hast schon ${MAX_OPEN} offene Termine.`);
+    const done = await util.later(i);
+    const ch = await home();
+    if (!ch) return done("❌ Der Kanal für Lerntermine fehlt – ein Admin muss `/setup` ausführen.");
+    const no = data.next++, t = { topic: topic, info: info?.trim() || null, at, host: i.user.id, users: [i.user.id], channel: ch.id, status: "open" };
+    t.message = (await ch.send(card(no, t))).id;
+    data.items[no] = t; save();
+    await showPanel(true);
+    return done(`✅ Termin steht: <t:${unix(t)}:F> in ${ch}. Der Lernraum öffnet sich 5 Minuten vorher.`);
+  }
+
   async function handle(i) {
     const reply = content => i.reply({ content, flags: 64, allowedMentions: { parse: [] } });
     if (i.isButton() && i.customId.startsWith("termin:")) {
@@ -125,14 +179,21 @@ module.exports = ctx => {
       await i.update(card(no, t));
       return true;
     }
+    if ((i.isButton() && i.customId.startsWith("termine:")) || (i.isModalSubmit() && i.customId === "termine:form")) {
+      if (!ctx.modules.access.isStudent(i.member) && !await ranks.atLeast(i.member, "mod")) return reply("❌ Akzeptier zuerst die Regeln.");
+      if (i.isModalSubmit()) { const get = k => i.fields.getTextInputValue(k) || ""; return add(i, { topic: get("thema"), date: get("datum"), time: get("uhrzeit"), info: get("info") }); }
+      if (i.customId === "termine:list") return i.reply(overview(i));
+      if (i.customId === "termine:mine") return i.reply(overview(i, i.user.id));
+      const field = (id, label, hint, max, required = true, style = TextInputStyle.Short) => new ActionRowBuilder().addComponents(
+        new TextInputBuilder().setCustomId(id).setLabel(label).setPlaceholder(hint).setStyle(style).setMaxLength(max).setRequired(required));
+      await i.showModal(new ModalBuilder().setCustomId("termine:form").setTitle("Lerntermin erstellen").addComponents(
+        field("thema", "Thema", "z. B. Datenbanken", 60), field("datum", "Datum", "heute, morgen oder 05.01.", 12), field("uhrzeit", "Uhrzeit", "z. B. 18:30", 6),
+        field("info", "Was wollt ihr machen? (optional)", "z. B. Joins und Normalformen üben", 300, false, TextInputStyle.Paragraph)));
+      return true;
+    }
     if (!i.isChatInputCommand() || i.commandName !== "termine") return false;
     const sub = i.options.getSubcommand();
-    if (sub === "liste") {
-      const list = open();
-      return i.reply({ flags: 64, embeds: [util.embed("📆 Lerntermine", list.length ? list.map(([no, t]) =>
-        `**${util.clean(t.topic)}** – <t:${unix(t)}:F>\n\`Nr. ${no}\` · ${t.users.length} dabei · https://discord.com/channels/${i.guildId}/${t.channel}/${t.message}`).join("\n\n").slice(0, 3900)
-        : "Noch nichts geplant. Leg los mit `/termine hinzufuegen`!")] });
-    }
+    if (sub === "liste") return i.reply(overview(i));
     if (sub === "absagen") {
       const no = i.options.getInteger("nummer"), t = data.items[no];
       if (!t || t.status !== "open") return reply("❌ Diese Nummer gibt es nicht. `/termine liste` zeigt alle.");
@@ -141,31 +202,23 @@ module.exports = ctx => {
       await cancel(no, t, i.user.id);
       return done("❌ Termin abgesagt.");
     }
-    const at = when(i.options.getString("datum"), i.options.getString("uhrzeit"));
-    if (at === null) return reply("❌ Datum wie `heute`, `morgen` oder `05.01.`, Uhrzeit wie `18:30`.");
-    if (at <= Date.now()) return reply("❌ Der Zeitpunkt ist schon vorbei.");
-    if (at - Date.now() > 180 * 86400e3) return reply("❌ Höchstens 6 Monate im Voraus.");
-    if (open().filter(([, t]) => t.host === i.user.id).length >= MAX_OPEN) return reply(`❌ Du hast schon ${MAX_OPEN} offene Termine.`);
-    const done = await util.later(i);
-    const ch = await home();
-    if (!ch) return done("❌ Der Kanal für Lerntermine fehlt – ein Admin muss `/setup` ausführen.");
-    const no = data.next++, t = { topic: i.options.getString("thema").trim(), info: i.options.getString("info")?.trim() || null, at, host: i.user.id, users: [i.user.id], channel: ch.id, status: "open" };
-    t.message = (await ch.send(card(no, t))).id;
-    data.items[no] = t; save();
-    return done(`✅ Termin steht: <t:${unix(t)}:F> in ${ch}. Der Lernraum öffnet sich 5 Minuten vorher.`);
+    return add(i, { topic: i.options.getString("thema"), date: i.options.getString("datum"), time: i.options.getString("uhrzeit"), info: i.options.getString("info") });
   }
 
   /** Offene Termine in den Termin-Kanal holen, falls sie woanders stehen oder ihr Kanal gelöscht wird (bei /setup) */
   async function repost() {
     const ch = await util.channel(client, config.channels.meetings);
     if (!ch) return;
+    let moved = false;
     for (const [no, t] of open()) {
       if (t.channel === ch.id) continue;
       const old = await util.channel(client, t.channel), msg = old && await old.messages.fetch(t.message).catch(() => null);
       t.message = (await ch.send(card(no, t))).id; t.channel = ch.id; save();
       if (msg) await msg.delete().catch(() => {});
+      moved = true;
     }
+    await showPanel(moved);
   }
 
-  return { commands, handle, tick, when, repost, ready() { const run = () => tick().catch(e => errors.log("Lerntermine", e)); run(); setInterval(run, 15e3); } };
+  return { commands, handle, tick, when, repost, ready() { const run = () => tick().catch(e => errors.log("Lerntermine", e)); run(); setInterval(run, 15e3); showPanel(); } };
 };

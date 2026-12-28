@@ -41,6 +41,7 @@ function route(m, p, b) {
   if ((x = p.match(/^\/channels\/(\d+)\/messages(?:\/(\d+))?$/))) {
     if (m === "POST") { sent.push(b); const e = b.embeds || []; for (const k of e) assert((k.description || "").length <= 4096); const n = { id: id(), channel_id: x[1], author: user(BOT, true), content: b.content || "", embeds: e, components: b.components, attachments: [], mentions: [], mention_roles: [], timestamp: new Date().toISOString(), type: 0 }; messages.set(n.id, n); return n; }
     if (!x[2]) return [...messages.values()].filter(k => k.channel_id === x[1]);
+    if (m === "DELETE") { messages.delete(x[2]); return null; }
     const n = messages.get(x[2]); if (n && n.channel_id !== x[1]) return undefined; if (n && m === "PATCH") Object.assign(n, { embeds: b.embeds, components: b.components }); return n;
   }
   if ((x = p.match(/^\/channels\/(\d+)$/)) && m === "DELETE") {
@@ -280,7 +281,16 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   assert.match(await tm(who.student, { sub: "hinzufuegen", thema: "X", datum: "31.02.", uhrzeit: "10:00" }), /Datum wie/);
   assert.match(await tm(who.student, { sub: "hinzufuegen", thema: "SQL üben", datum: "morgen", uhrzeit: "18:30", info: "Joins" }, { channelId: C.exams, channel: g.channels.cache.get(C.exams) }), /Termin steht/);
   const [mno, meet] = Object.entries(store.get("meetings").items)[0], tp = (m, w) => press(m, `termin:${w}:${mno}`);
-  assert(meet.channel === C.meetings && lastIn(C.meetings).embeds[0].title.includes("SQL üben"), "im Termin-Kanal");
+  assert(meet.channel === C.meetings && messages.get(meet.message).embeds[0].title.includes("SQL üben"), "im Termin-Kanal");
+  // Panel: genau eins, immer ganz unten, Termin per Formular
+  const panels = () => [...messages.values()].filter(m => m.channel_id === C.meetings && m.embeds[0]?.title.includes("Zusammen lernen"));
+  const panelLast = () => panels().length === 1 && lastIn(C.meetings) === panels()[0]; assert(panelLast());
+  assert.equal(await press(who.student, "termine:new"), "modal"); assert.match(await press(as(), "termine:new"), /zuerst die Regeln/);
+  const formular = input => act(who.student, { kind: "modal", customId: "termine:form", input });
+  assert.match(await formular({ thema: "Rewe", datum: "irgendwann", uhrzeit: "18:00" }), /Datum wie/);
+  assert.match(await formular({ thema: "Rewe", datum: "morgen", uhrzeit: "18 Uhr", info: "" }), /Termin steht/); assert(panelLast());
+  assert.match(await press(who.student, "termine:list"), /SQL üben[\s\S]*Rewe|Rewe[\s\S]*SQL üben/); assert.match(await press(who.mod, "termine:mine"), /keinem Termin/);
+  const [rno, rt] = Object.entries(store.get("meetings").items).at(-1); assert.equal(rt.topic, "Rewe"); await press(who.student, `termin:cancel:${rno}`);
   const pal = as(R.member), stranger = as();
   assert.match(await tp(stranger, "join"), /zuerst die Regeln/); await tp(pal, "join"); assert.deepEqual(meet.users, [who.student.id, pal.id]);
   await tp(pal, "join"); assert.equal(meet.users.length, 1); await tp(pal, "join");
@@ -297,7 +307,7 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   await mt.tick(meet.at + 32 * 60e3); assert.equal(meet.status, "done");
   // Absagen, niemand dabei, Bot war zu lange aus → kein Raum
   const plan2 = async () => { await tm(who.student, { sub: "hinzufuegen", thema: "BWL", datum: "morgen", uhrzeit: "10:00" }); return Object.entries(store.get("meetings").items).at(-1); };
-  let [n2, m2] = await plan2(); m2.users.push(pal.id); assert.match(await tm(who.student, { sub: "absagen", nummer: n2 }), /abgesagt/); assert(sent.at(-1).content.includes(pal.id));
+  let [n2, m2] = await plan2(); m2.users.push(pal.id); assert.match(await tm(who.student, { sub: "absagen", nummer: n2 }), /abgesagt/); assert(sent.at(-2).content.includes(pal.id) && panelLast());
   await mt.tick(m2.at); [n2, m2] = await plan2(); m2.users = []; await mt.tick(m2.at - 60e3); assert.equal(m2.status, "empty");
   [n2, m2] = await plan2(); await mt.tick(m2.at + 20 * 60e3); assert(m2.status === "done" && voiceCount() === v0);
   await tm(who.student, { sub: "hinzufuegen", thema: "Umzug", datum: "morgen", uhrzeit: "10:00" });
@@ -346,7 +356,7 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   assert(!lastIn(C.approvals).embeds[0].description.includes("⚠️"), lastIn(C.approvals).embeds[0].description);
   assert([...messages.values()].some(m => m.channel_id === C.approvals && m.embeds[0]?.description.includes(waiting.id)), "offene Anfrage ist mit umgezogen");
   assert.match(lastIn(C.exams).embeds[0].description, /Datenbanken/);
-  assert(lastIn(C.meetings).embeds[0].title.includes("Umzug"), "offener Termin zieht mit um");
+  assert([...messages.values()].some(m => m.channel_id === C.meetings && m.embeds[0]?.title.includes("Umzug")) && panels().length === 1, "offener Termin zieht mit um");
 
   assert.deepEqual([...slow], [], "zu spät geantwortet");
 
