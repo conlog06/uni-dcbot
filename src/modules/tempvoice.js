@@ -104,6 +104,19 @@ module.exports = ctx => {
     return true;
   }
 
+  /** Teilnehmer hat sich ausgetragen: Raum wieder ausblenden (außer er gehört ihm) */
+  async function revoke(roomId, userId) {
+    const ch = rooms[roomId] && rooms[roomId] !== userId && await util.channel(client, roomId);
+    if (ch) await ch.permissionOverwrites.delete(userId).catch(() => {});
+  }
+
+  /** Termin gelöscht oder abgesagt: leeren Raum sofort schließen, sonst sobald der Letzte geht */
+  async function release(roomId) {
+    if (!rooms[roomId]) return;
+    delete st(roomId).keep; save();
+    await sweep();
+  }
+
   const waiting = (id, now = Date.now()) => (state[id]?.keep || 0) > now;
 
   /** Leere Räume löschen, deren Wartezeit vorbei ist */
@@ -233,7 +246,7 @@ module.exports = ctx => {
   }
 
   return {
-    commands, handle, create, openRoom, admit, sweep,
+    commands, handle, create, openRoom, admit, revoke, release, sweep,
     events: {
       [Events.VoiceStateUpdate]: async (before, after) => {
         if (after.channelId && after.channelId === config.channels.tempVoiceCreate && before.channelId !== after.channelId && after.member && !after.member.user.bot) await create(after.member, after.channel);

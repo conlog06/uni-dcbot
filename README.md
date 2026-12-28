@@ -35,7 +35,7 @@ In **➕・termin-erstellen** auf den Knopf klicken (oder `/termine hinzufuegen`
 | Wer | Befehle |
 |---|---|
 | 🎓 Student | `/klausur import` `/klausur eintragen` `/klausur entfernen` `/klausur liste` `/termine hinzufuegen` `/termine liste` `/termine absagen` `/lernen start` `/lernen stopp` `/lernen stand` `/umfrage` `/voice` `/hilfe` `/userinfo` `/serverinfo` |
-| ⚔️ Moderator+ | `/timeout` `/timeout-ende` `/dwarn` `/dwarns` `/dwarn-entfernen` `/notiz` `/notizen` `/clear` `/kick` `/ban` `/unban` `/lockdown` |
+| ⚔️ Moderator+ | `/termine delete` `/timeout` `/timeout-ende` `/dwarn` `/dwarns` `/dwarn-entfernen` `/notiz` `/notizen` `/clear` `/kick` `/ban` `/unban` `/lockdown` |
 | 🛡️ Admin | `/setup` `/student freischalten` `/student entfernen` `/student offen` `/autodelete an` `/autodelete aus` `/autodelete liste` `/ankuendigung` `/backup` `/regelnpanel` |
 
 `/klausur import` liest Termine aus einem Foto des Prüfungsplans. Die Texterkennung läuft im Bot selbst, das Bild geht an keinen Erkennungsdienst.

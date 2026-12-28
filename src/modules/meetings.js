@@ -1,14 +1,14 @@
-// Lerntermine über das Panel (channels.meetingsPanel) oder /termine hinzufuegen|liste|absagen. Unter jedem Termin gibt es „Teilnehmen“.
+// Lerntermine über das Panel (channels.meetingsPanel) oder /termine hinzufuegen|liste|absagen|delete. Unter jedem Termin gibt es „Teilnehmen“.
 // Die Termine stehen in channels.meetings und verschwinden dort von selbst, sobald sie vorbei sind.
 // 5 Minuten vorher entsteht automatisch ein Lernraum, den nur die Teilnehmer sehen, und alle werden erwähnt.
 // Wer danach noch teilnimmt, bekommt den Raum auch zu sehen.
 "use strict";
-const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } = require("discord.js");
+const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require("discord.js");
 
 const MIN = 60e3, BEFORE = 5 * MIN;
 const WAIT = 30 * MIN; // so lange nach Beginn bleibt ein leerer Raum stehen
 const LATE = 15 * MIN; // war der Bot aus: bis dahin wird der Raum noch nachgeholt
-const GONE = 30 * MIN; // abgesagte Termine bleiben so lange sichtbar (höchstens bis zum Termin)
+const GONE = 30 * MIN; // abgesagte Termine bleiben so lange sichtbar
 const MAX_OPEN = 5;    // offene Termine pro Person
 
 module.exports = ctx => {
@@ -17,6 +17,7 @@ module.exports = ctx => {
   const data = store.get("meetings", { next: 1, items: {} }); // panel: { channel, message }, items: Nr. → { topic, info, at, host, users, channel, message, status, room, pings, cancelledAt }
   const save = () => store.set("meetings", data);
   const open = () => Object.entries(data.items).filter(([, t]) => t.status === "open").sort((a, b) => a[1].at - b[1].at);
+  const live = t => t.status === "open" || t.status === "room"; // geplant oder läuft gerade
   const unix = t => Math.floor(t.at / 1000);
 
   const commands = [
@@ -28,7 +29,9 @@ module.exports = ctx => {
         .addStringOption(o => o.setName("info").setDescription("z. B. Normalformen und SQL üben").setMaxLength(300)))
       .addSubcommand(s => s.setName("liste").setDescription("Alle anstehenden Lerntermine"))
       .addSubcommand(s => s.setName("absagen").setDescription("Eigenen Termin absagen")
-        .addIntegerOption(o => o.setName("nummer").setDescription("Nummer aus /termine liste").setRequired(true).setMinValue(1)))
+        .addIntegerOption(o => o.setName("nummer").setDescription("Welcher Termin?").setRequired(true).setMinValue(1).setAutocomplete(true)))
+      .addSubcommand(s => s.setName("delete").setDescription("Termin sofort löschen, auch einen laufenden (nur Admins/Mods)")
+        .addIntegerOption(o => o.setName("nummer").setDescription("Welcher Termin?").setRequired(true).setMinValue(1).setAutocomplete(true)))
   ];
 
   function card(no, t) {
@@ -40,7 +43,7 @@ module.exports = ctx => {
     if (t.status === "cancelled") e.setColor(0x777777);
     return { embeds: [e], allowedMentions: { parse: [] }, components: t.status === "cancelled" ? [] : [new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(`termin:join:${no}`).setLabel(t.status === "room" ? "Noch teilnehmen" : "Teilnehmen / Austragen").setEmoji("🙋").setStyle(ButtonStyle.Success),
-      ...t.status === "room" ? [] : [new ButtonBuilder().setCustomId(`termin:cancel:${no}`).setLabel("Absagen").setStyle(ButtonStyle.Secondary)])] };
+      new ButtonBuilder().setCustomId(`termin:cancel:${no}`).setLabel("Absagen").setStyle(ButtonStyle.Secondary))] };
   }
 
   /** Termin-Kanal; vor dem nächsten /setup gibt es ihn noch nicht, dann der Uni-Chat */
@@ -121,7 +124,7 @@ module.exports = ctx => {
           await refresh(no, t);
         } else if (t.status === "room") {
           if (now > t.at + WAIT && !store.get("tempVoice", {})[t.room]) await remove(no, t); // Raum ist weg → vorbei
-        } else if (t.status !== "cancelled" || now >= Math.min(t.at, (t.cancelledAt || 0) + GONE)) await remove(no, t);
+        } else if (t.status !== "cancelled" || now >= (t.cancelledAt || 0) + GONE) await remove(no, t);
       }
     } finally { busy = false; }
   }
@@ -134,6 +137,7 @@ module.exports = ctx => {
     t.status = "cancelled"; t.cancelledAt = Date.now(); save();
     await refresh(no, t);
     await tell(t, `❌ **${util.clean(t.topic)}** (<t:${unix(t)}:f>) wurde abgesagt.`, t.users.filter(u => u !== by)).catch(e => errors.log("Lerntermin", e));
+    if (t.room) await ctx.modules.tempvoice.release(t.room); // leerer Raum geht sofort zu, sonst wenn der Letzte geht
   }
 
   /** „heute“, „morgen“ oder Datum + Uhrzeit → Zeitpunkt oder null */
@@ -148,10 +152,16 @@ module.exports = ctx => {
     return ctx.modules.uni.parseDate(date, /^\d{1,2}$/.test(t) ? `${t}:00` : t);
   }
 
+  const short = t => new Date(t.at).toLocaleString("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
   /** Laufende und anstehende Termine; mit user nur die, bei denen er dabei ist oder die er erstellt hat */
   function overview(i, user) {
-    const list = Object.entries(data.items).filter(([, t]) => ["open", "room"].includes(t.status)).sort((a, b) => a[1].at - b[1].at).filter(([, t]) => !user || t.host === user || t.users.includes(user));
-    return { flags: 64, embeds: [util.embed(user ? "🙋 Deine Termine" : "📆 Lerntermine", list.length ? list.map(([no, t]) =>
+    const list = Object.entries(data.items).filter(([, t]) => live(t)).sort((a, b) => a[1].at - b[1].at).filter(([, t]) => !user || t.host === user || t.users.includes(user));
+    // Eigene Termine absagen, aus fremden austragen – auch wenn sie schon laufen
+    const menu = user && list.length ? [new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId("termine:cancel").setPlaceholder("❌ Absagen oder austragen …")
+      .addOptions(list.slice(0, 25).map(([no, t]) => ({ label: `${t.topic} – ${short(t)}`.slice(0, 100), value: no, emoji: t.host === user ? "❌" : "🚪",
+        description: t.host === user ? "Für alle absagen" : "Nur dich austragen" }))))] : [];
+    return { flags: 64, components: menu, embeds: [util.embed(user ? "🙋 Deine Termine" : "📆 Lerntermine", list.length ? list.map(([no, t]) =>
       `**${util.clean(t.topic)}** – <t:${unix(t)}:F>${t.status === "room" ? (t.users.includes(i.user.id) ? `\n🔊 **Läuft:** <#${t.room}>` : "\n🔊 **Läuft** – im Termin auf **Noch teilnehmen** klicken") : ""}\n\`Nr. ${no}\` · ${t.users.length} dabei · https://discord.com/channels/${i.guildId}/${t.channel}/${t.message}`).join("\n\n").slice(0, 3900)
       : user ? "Du bist bei keinem Termin dabei." : "Noch nichts geplant.")] };
   }
@@ -183,9 +193,15 @@ module.exports = ctx => {
 
   async function handle(i) {
     const reply = content => i.reply({ content, flags: 64, allowedMentions: { parse: [] } });
+    if (i.isAutocomplete?.()) {
+      const typed = String(i.options.getFocused()).toLowerCase(), del = i.options.getSubcommand() === "delete", mod = await ranks.atLeast(i.member, "mod");
+      const list = Object.entries(data.items).filter(([no, t]) => (del ? mod : live(t) && (mod || t.host === i.user.id)) && `${no} ${t.topic}`.toLowerCase().includes(typed)).sort((a, b) => a[1].at - b[1].at);
+      await i.respond(list.slice(0, 25).map(([no, t]) => ({ name: `Nr. ${no}: ${t.topic} – ${short(t)}`.slice(0, 100), value: Number(no) })));
+      return true;
+    }
     if (i.isButton() && i.customId.startsWith("termin:")) {
       const [, what, no] = i.customId.split(":"), t = data.items[no];
-      if (!t || !(t.status === "open" || (t.status === "room" && what === "join"))) return reply("Dieser Termin ist nicht mehr offen.");
+      if (!t || !live(t)) return reply("Dieser Termin ist nicht mehr offen.");
       if (!ctx.modules.access.isStudent(i.member) && !await ranks.atLeast(i.member, "mod")) return reply("❌ Akzeptier zuerst die Regeln.");
       if (what === "cancel") {
         if (!await mayCancel(i, t)) return reply("❌ Absagen kann nur, wer den Termin erstellt hat, oder das Team.");
@@ -205,9 +221,20 @@ module.exports = ctx => {
       await i.update(card(no, t));
       return true;
     }
-    if ((i.isButton() && i.customId.startsWith("termine:")) || (i.isModalSubmit() && i.customId === "termine:form")) {
+    if (((i.isButton() || i.isStringSelectMenu()) && i.customId.startsWith("termine:")) || (i.isModalSubmit() && i.customId === "termine:form")) {
       if (!ctx.modules.access.isStudent(i.member) && !await ranks.atLeast(i.member, "mod")) return reply("❌ Akzeptier zuerst die Regeln.");
       if (i.isModalSubmit()) { const get = k => i.fields.getTextInputValue(k) || ""; return add(i, { topic: get("thema"), date: get("datum"), time: get("uhrzeit"), info: get("info") }).then(() => fade(i)); }
+      if (i.customId === "termine:cancel") {
+        const no = i.values[0], t = data.items[no];
+        await i.deferUpdate();
+        const done = content => i.editReply({ content, embeds: [], components: [], allowedMentions: { parse: [] } });
+        if (!t || !live(t)) return done("Dieser Termin ist nicht mehr offen.");
+        if (t.host === i.user.id) { await cancel(no, t, i.user.id); return done(`❌ **${util.clean(t.topic)}** ist abgesagt.`); }
+        t.users = t.users.filter(u => u !== i.user.id); save();
+        if (t.room) await ctx.modules.tempvoice.revoke(t.room, i.user.id);
+        await refresh(no, t);
+        return done(`🚪 Du bist bei **${util.clean(t.topic)}** nicht mehr dabei.`);
+      }
       if (i.customId === "termine:list") { await i.reply(overview(i)); return fade(i); }
       if (i.customId === "termine:mine") { await i.reply(overview(i, i.user.id)); return fade(i); }
       const field = (id, label, hint, max, required = true, style = TextInputStyle.Short) => new ActionRowBuilder().addComponents(
@@ -220,9 +247,21 @@ module.exports = ctx => {
     if (!i.isChatInputCommand() || i.commandName !== "termine") return false;
     const sub = i.options.getSubcommand();
     if (sub === "liste") return i.reply(overview(i));
+    if (sub === "delete") {
+      if (!await ranks.atLeast(i.member, "mod")) return reply("❌ Nur Admins und Moderatoren. Eigene Termine: `/termine absagen`.");
+      const no = i.options.getInteger("nummer"), t = data.items[no];
+      if (!t) return reply("❌ Diese Nummer gibt es nicht. `/termine liste` zeigt alle.");
+      const done = await util.later(i);
+      t.status = "deleted"; save(); // klappt das Löschen gerade nicht, holt tick() es nach
+      await remove(no, t);
+      if (t.room) await ctx.modules.tempvoice.release(t.room);
+      const log = await util.channel(client, config.channels.modLog);
+      if (log) await log.send({ embeds: [util.embed("🗑️ Lerntermin gelöscht", `${i.user} hat **${util.clean(t.topic)}** (<t:${unix(t)}:f>, von <@${t.host}>) gelöscht.`)], allowedMentions: { parse: [] } }).catch(() => {});
+      return done(`🗑️ **${util.clean(t.topic)}** ist gelöscht.`);
+    }
     if (sub === "absagen") {
       const no = i.options.getInteger("nummer"), t = data.items[no];
-      if (!t || t.status !== "open") return reply("❌ Diese Nummer gibt es nicht. `/termine liste` zeigt alle.");
+      if (!t || !live(t)) return reply("❌ Diese Nummer gibt es nicht. `/termine liste` zeigt alle.");
       if (!await mayCancel(i, t)) return reply("❌ Absagen kann nur, wer den Termin erstellt hat, oder das Team.");
       const done = await util.later(i);
       await cancel(no, t, i.user.id);

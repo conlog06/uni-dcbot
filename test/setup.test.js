@@ -55,6 +55,7 @@ function route(m, p, b) {
     const c = channels.find(k => k.id === x[1]); c.permission_overwrites = [...c.permission_overwrites.filter(o => o.id !== x[2]), { id: x[2], type: b.type, allow: String(b.allow), deny: String(b.deny) }]; return null; }
   if ((x = p.match(/^\/channels\/(\d+)\/messages\/(\d+)\/threads$/))) return { id: x[2], guild_id: G, parent_id: x[1], owner_id: BOT, type: 11, name: b.name, thread_metadata: { archived: false, locked: false, auto_archive_duration: 10080, archive_timestamp: new Date().toISOString() } };
   if ((x = p.match(/^\/channels\/(\d+)\/messages\/bulk-delete$/))) { assert(b.messages.length >= 2 && b.messages.length <= 100); b.messages.forEach(k => messages.delete(k)); return null; }
+  if ((x = p.match(/^\/channels\/(\d+)\/permissions\/(\d+)$/)) && m === "DELETE") { const c = channels.find(k => k.id === x[1]); c.permission_overwrites = c.permission_overwrites.filter(o => o.id !== x[2]); return null; }
   if (p === "/users/@me/channels") return { id: id(), type: 1, recipients: [user(b.recipient_id)] };
   throw Error(`Route fehlt: ${m} ${p}`);
 }
@@ -151,7 +152,7 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
       isChatInputCommand: () => !!props.commandName, isButton: () => props.kind === "button", isStringSelectMenu: () => props.kind === "menu", isUserSelectMenu: () => props.kind === "users", isModalSubmit: () => props.kind === "modal", isAutocomplete: () => props.kind === "auto", respond: async l => out.push(l.map(x => x.name).join(",") || "leer"),
       fields: { getTextInputValue: k => props.input[k] }, ...props };
     const o = props.opts || {};
-    i.options = { getSubcommand: () => o.sub, getFocused: () => o.typed, getString: k => o[k] ?? null, getInteger: k => o[k] ?? null, getUser: k => o[k]?.user ?? null, getMember: k => o[k] ?? null, getRole: () => null, getChannel: k => o[k] ?? null, getBoolean: k => o[k] ?? null, getAttachment: k => o[k] ?? null };
+    i.options = { getSubcommand: () => o.sub, getFocused: full => full ? { name: o.field, value: o.typed } : o.typed, getString: k => o[k] ?? null, getInteger: k => o[k] ?? null, getUser: k => o[k]?.user ?? null, getMember: k => o[k] ?? null, getRole: () => null, getChannel: k => o[k] ?? null, getBoolean: k => o[k] ?? null, getAttachment: k => o[k] ?? null };
     for (const mod of Object.values(ctx.modules)) if (mod.handle && await mod.handle(i)) return out.join(" | ");
     throw Error("nicht behandelt: " + (props.commandName || props.customId));
   }
@@ -310,7 +311,7 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   const mv = m => g.channels.cache.get(meet.room).permissionsFor(m).has([P.ViewChannel, P.Connect]), other = as(R.member);
   assert(mv(who.student) && mv(pal) && !mv(other) && !mv(stranger) && mv(who.mod));
   assert.match(await tp(stranger, "join"), /zuerst die Regeln/); assert.match(await tp(other, "join"), /Du bist dabei/); g.channels.cache.get(meet.room)._patch(mroom);
-  assert(mv(other) && meet.users.includes(other.id)); assert.match(await tp(who.student, "cancel"), /nicht mehr offen/);
+  assert(mv(other) && meet.users.includes(other.id));
   await tv.sweep(meet.at + 29 * 60e3); assert(channels.includes(mroom), "leerer Raum wartet");
   await tv.sweep(meet.at + 31 * 60e3); assert(!channels.includes(mroom), "danach weg"); g.channels.cache.delete(meet.room);
   const its = store.get("meetings").items, left = t => [t.message, ...(t.pings || []).map(p => p[1])].filter(k => messages.has(k)).length;
@@ -320,6 +321,23 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   let [n2, m2] = await plan2(); m2.users.push(pal.id); assert.match(await tm(who.student, { sub: "absagen", nummer: n2 }), /abgesagt/); assert(sent.at(-1).content.includes(pal.id) && panelLast());
   await mt.tick(m2.cancelledAt + 29 * 60e3); assert.equal(left(m2), 2, "Absage bleibt kurz stehen"); await mt.tick(m2.cancelledAt + 30 * 60e3); assert(!its[n2] && left(m2) === 0); [n2, m2] = await plan2(); m2.users = []; await mt.tick(m2.at - 60e3); assert(!its[n2] && left(m2) === 0);
   [n2, m2] = await plan2(); await mt.tick(m2.at + 20 * 60e3); assert(!its[n2] && voiceCount() === v0);
+  // „Meine Termine“: absagen bzw. austragen, auch wenn der Termin läuft
+  const pick = (m, no) => act(m, { kind: "menu", customId: "termine:cancel", values: [no] });
+  [n2, m2] = await plan2(); await press(pal, `termin:join:${n2}`); await mt.tick(m2.at - 60e3); assert(m2.status === "room" && voiceCount() === v0 + 1);
+  const hasPal = () => channels.find(c => c.id === m2.room).permission_overwrites.some(o => o.id === pal.id); assert(hasPal());
+  assert.match(await pick(pal, n2), /nicht mehr dabei/); assert(!hasPal() && !m2.users.includes(pal.id) && m2.status === "room");
+  await press(pal, `termin:join:${n2}`); assert(hasPal());
+  assert.match(await pick(who.student, n2), /ist abgesagt/); assert(m2.status === "cancelled" && voiceCount() === v0 && sent.at(-1).content.includes(pal.id)); g.channels.cache.delete(m2.room);
+  await mt.tick(m2.cancelledAt + 29 * 60e3); assert(its[n2]); await mt.tick(m2.cancelledAt + 30 * 60e3); assert(!its[n2] && left(m2) === 0);
+  assert.match(await pick(who.student, n2), /nicht mehr offen/);
+  // /termine delete: nur Admins/Mods, auch laufende samt leerem Raum
+  [n2, m2] = await plan2();
+  const suggest = (m, sub) => act(m, { kind: "auto", opts: { sub, field: "nummer", typed: "bwl" } });
+  assert.match(await suggest(who.mod, "delete"), new RegExp(`Nr. ${n2}: BWL`)); assert.equal(await suggest(pal, "delete"), "leer"); assert.equal(await suggest(pal, "absagen"), "leer"); assert.match(await suggest(who.student, "absagen"), /BWL/);
+  assert.match(await tm(who.student, { sub: "delete", nummer: n2 }), /Nur Admins und Moderatoren/); assert(its[n2]);
+  await mt.tick(m2.at - 60e3); assert(m2.room && voiceCount() === v0 + 1);
+  assert.match(await tm(who.mod, { sub: "delete", nummer: n2 }), /ist gelöscht/); assert(!its[n2] && left(m2) === 0 && voiceCount() === v0); g.channels.cache.delete(m2.room);
+  assert.match(await tm(who.admin, { sub: "delete", nummer: 999 }), /gibt es nicht/);
   await tm(who.student, { sub: "hinzufuegen", thema: "Umzug", datum: "morgen", uhrzeit: "10:00" });
   // Autodelete
   const { SnowflakeUtil } = require("discord.js"), ad = ctx.modules.autodelete, auto = (m, o) => act(m, { commandName: "autodelete", opts: o });

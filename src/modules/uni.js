@@ -254,6 +254,7 @@ module.exports = ctx => {
 
   async function handle(i) {
     if (i.isAutocomplete?.()) {
+      if (i.options.getFocused(true).name === "nummer") return false; // Terminnummern: siehe meetings.js
       const typed = String(i.options.getFocused()).toLowerCase();
       await i.respond(MODULES.filter(m => m.toLowerCase().includes(typed)).slice(0, 25).map(m => ({ name: m, value: m })));
       return true;
