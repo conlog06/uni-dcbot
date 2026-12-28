@@ -107,7 +107,7 @@ module.exports = ctx => {
     async show(ch) { await everyone(ch, { ViewChannel: true }); st(ch.id).hidden = false; return "👁️ Wieder sichtbar."; },
     async invite(ch, target) {
       if (!target || target.user.bot) return "❌ Mitglied nicht gefunden.";
-      if (!await known(target)) return `❌ ${target} ist noch nicht freigeschaltet.`;
+      if (!await known(target)) return `❌ ${target} hat die Regeln noch nicht akzeptiert oder wurde abgelehnt.`;
       await ch.permissionOverwrites.edit(target.id, { ViewChannel: true, Connect: true });
       return `✅ ${target} darf jetzt rein.`;
     },
@@ -122,7 +122,7 @@ module.exports = ctx => {
     },
     async owner(ch, target) {
       if (!target || target.user.bot) return "❌ Mitglied nicht gefunden.";
-      if (!await known(target)) return `❌ ${target} ist noch nicht freigeschaltet.`;
+      if (!await known(target)) return `❌ ${target} hat die Regeln noch nicht akzeptiert oder wurde abgelehnt.`;
       const old = rooms[ch.id];
       if (old === target.id) return "Der Raum gehört dieser Person schon.";
       await ch.permissionOverwrites.edit(old, { ViewChannel: true, Connect: true, MoveMembers: null, MuteMembers: null, PrioritySpeaker: null }).catch(() => {}); // darf drin bleiben

@@ -124,7 +124,7 @@ module.exports = ({ client, config, store, util }) => {
     const text = custom ? custom.replace(/\\n/g, "\n") : `Willkommen auf **${config.brand.name}**! Damit sich hier alle wohlfühlen, gelten diese Regeln:\n\n`
       + rules.map((r, n) => `**${n + 1}.** ${r}`).join("\n\n");
     return {
-      embeds: [util.embed("📜 Regeln", text.slice(0, 3900) + "\n\n> Klicke auf **Regeln akzeptieren**. Danach schaltet dich ein Admin frei.").setTimestamp(null)],
+      embeds: [util.embed("📜 Regeln", text.slice(0, 3900) + "\n\n> Klicke auf **Regeln akzeptieren**, dann siehst du alle Kanäle.").setTimestamp(null)],
       components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("rules:accept").setLabel("Regeln akzeptieren").setEmoji("✅").setStyle(ButtonStyle.Success))]
     };
   }
@@ -184,7 +184,7 @@ module.exports = ({ client, config, store, util }) => {
     ready: () => setInterval(tick, 20e3),
     events: {
       [Events.GuildMemberAdd]: async member => {
-        // Bots bekommen die Bot-Rolle, alle anderen sehen erst mal nur Regeln und Ankündigungen
+        // Bots bekommen die Bot-Rolle, alle anderen sehen bis „Regeln akzeptieren“ nur den Start-Bereich
         if (member.guild.id === config.guildId && member.user.bot && ranks.isId(config.roles.bots)) await member.roles.add(config.roles.bots, "Bot-Rolle");
       },
       [Events.MessageCreate]: automod

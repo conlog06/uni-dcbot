@@ -266,7 +266,7 @@ module.exports = ctx => {
       return i.reply({ ...propose(i, p.name, examscan.parseRows(i.fields.getTextInputValue("plan")), p.course), flags: 64 });
     }
     if ((i.isButton() || i.isStringSelectMenu()) && i.customId.startsWith("uni:")) {
-      if (!allowed(i.member)) return reply("❌ Du bist noch nicht freigeschaltet.");
+      if (!allowed(i.member)) return reply("❌ Akzeptier zuerst die Regeln.");
       if (/^uni:(pick|import|cancel):/.test(i.customId)) { await importClick(i); return true; }
       const t = timers[i.message.id];
       if (!t) return reply("Dieser Timer läuft nicht mehr.");
@@ -285,7 +285,7 @@ module.exports = ctx => {
     if (!i.isChatInputCommand() || !["klausur", "lernen"].includes(i.commandName)) return false;
     const sub = i.options.getSubcommand();
 
-    if (!allowed(i.member)) return reply("❌ Du bist noch nicht freigeschaltet.");
+    if (!allowed(i.member)) return reply("❌ Akzeptier zuerst die Regeln.");
     if (i.commandName === "klausur") {
       if (sub === "import") { await importStart(i); return true; }
       if (sub === "liste") return i.reply({ ...plan(), flags: 64 });

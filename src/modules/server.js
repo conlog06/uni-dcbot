@@ -310,7 +310,7 @@ module.exports = ctx => {
       const done = { embeds: [util.embed("✅ Server ist eingerichtet", [...log, "",
         "**Jetzt noch du:**",
         "• Dem Team die Rollen 🛡️ Admin und ⚔️ Moderator geben",
-        "• Neue Leute bestätigen: Anfragen kommen in **🛂・anfragen**, nur Owner und Admins können freischalten",
+        "• Neue Leute prüfen: In **🛂・anfragen** siehst du jeden Neuen und kannst ihn ablehnen",
         "• Klausurtermine eintragen: `/klausur import` mit Foto vom Prüfungsplan"].join("\n").slice(0, 4000))], components: [] };
       // Der Kanal mit der Antwort kann inzwischen gelöscht sein → Ergebnis zu den Anfragen
       if (wipe || log.gone?.has(i.channelId)) await (await util.channel(client, config.channels.approvals))?.send({ content: `${i.user}`, ...done }).catch(e => ctx.errors.log("/setup Ergebnis", e));

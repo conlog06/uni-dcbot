@@ -48,6 +48,7 @@ function route(m, p, b) {
     const n = channels.findIndex(c => c.id === x[1]); if (n < 0) return undefined; return channels.splice(n, 1)[0]; }
   if ((x = p.match(/^\/channels\/(\d+)$/))) { const c = channels.find(k => k.id === x[1]); if (m === "PATCH") { if (b.type === 5) assert(guild.features.includes("COMMUNITY")); Object.assign(c, b); if (b.permission_overwrites) c.permission_overwrites = b.permission_overwrites.map(o => ({ ...o, allow: String(o.allow), deny: String(o.deny) })); } return c; }
   if ((x = p.match(/^\/guilds\/\d+\/members\/(\d+)\/roles\/(\d+)$/)) && m === "PUT") { members.set(x[1], [...members.get(x[1]), x[2]]); return null; }
+  if ((x = p.match(/^\/guilds\/\d+\/members\/(\d+)\/roles\/(\d+)$/)) && m === "DELETE") { members.set(x[1], members.get(x[1]).filter(r => r !== x[2])); return null; }
   if ((x = p.match(/^\/channels\/(\d+)\/permissions\/(\d+)$/)) && m === "PUT") {
     const c = channels.find(k => k.id === x[1]); c.permission_overwrites = [...c.permission_overwrites.filter(o => o.id !== x[2]), { id: x[2], type: b.type, allow: String(b.allow), deny: String(b.deny) }]; return null; }
   if ((x = p.match(/^\/channels\/(\d+)\/messages\/(\d+)\/threads$/))) return { id: x[2], guild_id: G, parent_id: x[1], owner_id: BOT, type: 11, name: b.name, thread_metadata: { archived: false, locked: false, auto_archive_duration: 10080, archive_timestamp: new Date().toISOString() } };
@@ -145,27 +146,24 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
     for (const mod of Object.values(ctx.modules)) if (mod.handle && await mod.handle(i)) return out.join(" | ");
     throw Error("nicht behandelt: " + (props.commandName || props.customId));
   }
-  // Zugang: Regeln akzeptieren stellt nur eine Anfrage, nur Owner/Admin schalten frei
+  // Zugang: Rolle sofort nach den Regeln, Owner/Admin können nachträglich ablehnen
   const studentRole = m => members.get(m.id).includes(R.member);
   const press = (m, id) => act(m, { kind: "button", customId: id }), send = m => press(m, "rules:accept");
-  for (const c of ["umfrage", "hilfe", "klausur", "student"]) assert.match(await act(who.neu, { commandName: c, opts: { sub: "liste", frage: "x" } }), /nicht freigeschaltet/);
-  assert.match(await send(who.neu), /Regeln akzeptiert/);
-  assert(!studentRole(who.neu), "ohne Bestätigung keine Rolle");
+  for (const c of ["umfrage", "hilfe", "klausur", "student"]) assert.match(await act(who.neu, { commandName: c, opts: { sub: "liste", frage: "x" } }), /zuerst die Regeln/);
+  assert.match(await send(who.neu), /du bist drin/);
+  assert(studentRole(who.neu) && [...messages.values()].some(m => m.channel_id === C.chat && m.content.includes(who.neu.id)), "Rolle und Begrüßung sofort");
   assert(sent.at(-1).content.includes(R.ranks.admin) && [...messages.values()].at(-1).channel_id === C.approvals);
-  assert.match(await press(who.neu, "rules:accept"), /schon da/);
-  for (const m of [who.neu, who.student, who.mod]) assert.match(await press(m, `join:ok:${who.neu.id}`), /nur der Owner und Admins/);
-  assert.match(await act(who.mod, { commandName: "student", opts: { sub: "freischalten", mitglied: who.neu } }), /nur der Owner und Admins/);
-  assert(!studentRole(who.neu));
-  assert.match(await press(who.admin, `join:ok:${who.neu.id}`), /Freigeschaltet/);
-  assert(studentRole(who.neu) && [...messages.values()].some(m => m.channel_id === C.chat && m.content.includes(who.neu.id)), "Begrüßung im Chat");
-  assert.match(await press(who.admin, `join:ok:${who.neu.id}`), /schon erledigt/);
-  // Ablehnen: keine Rolle, 24 Stunden Sperre · Owner (ohne Admin-Rolle) darf auch
-  const random = as(); await send(random);
-  const chef = g.members.cache.get(OWNER);
-  assert.match(await press(chef, `join:no:${random.id}`), /Abgelehnt/);
-  assert(!studentRole(random)); assert.match(await press(random, "rules:accept"), /abgelehnt/);
-  assert.match(await act(who.admin, { commandName: "student", opts: { sub: "freischalten", mitglied: random } }), /ist freigeschaltet/);
-  assert(studentRole(random));
+  for (const m of [who.neu, who.student, who.mod]) assert.match(await press(m, `join:no:${who.neu.id}`), /nur der Owner und Admins/);
+  assert.match(await act(who.mod, { commandName: "student", opts: { sub: "entfernen", mitglied: who.neu } }), /nur der Owner und Admins/);
+  assert.match(await press(who.admin, `join:ok:${who.neu.id}`), /Bestätigt/); assert(studentRole(who.neu));
+  assert.match(await press(who.admin, `join:no:${who.neu.id}`), /schon erledigt/);
+  // Ablehnen: Rolle weg, neuer Klick auf die Regeln hilft nicht · Owner (ohne Admin-Rolle) darf auch
+  const random = as(); await send(random); assert(studentRole(random));
+  assert.match(await press(g.members.cache.get(OWNER), `join:no:${random.id}`), /Abgelehnt/);
+  assert(!studentRole(random)); assert.match(await send(random), /abgelehnt/); assert(!studentRole(random));
+  assert.match(await act(who.admin, { commandName: "student", opts: { sub: "freischalten", mitglied: random } }), /ist freigeschaltet/); assert(studentRole(random));
+  assert.match(await act(who.admin, { commandName: "student", opts: { sub: "entfernen", mitglied: random } }), /nur noch den Start/);
+  assert(!studentRole(random)); assert.match(await send(random), /abgelehnt/);
   // Neuer Bot: Bot-Rolle, keine Willkommensnachricht, sieht die Community-Kanäle
   assert(members.get(BOT).includes(R.bots));
   const nb = id(); members.set(nb, []);
@@ -175,7 +173,7 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   assert(g.channels.cache.get(C.chat).permissionsFor(R.bots).has(P.ViewChannel) && !g.channels.cache.get(C.approvals).permissionsFor(R.bots).has(P.ViewChannel));
  // Klausurplan, Erinnerung, Timer
   const uni = ctx.modules.uni, inTimer = { channelId: C.chat, channel: g.channels.cache.get(C.chat) }, gast = as();
-  assert.match(await act(gast, { commandName: "klausur", opts: { sub: "eintragen", name: "X", datum: "01.01.2099" } }), /nicht freigeschaltet/);
+  assert.match(await act(gast, { commandName: "klausur", opts: { sub: "eintragen", name: "X", datum: "01.01.2099" } }), /zuerst die Regeln/);
   const T0 = Date.UTC(2026, 11, 27, 14);
   assert.equal(uni.parseDate("21.01.", "09:30", T0), Date.UTC(2027, 0, 21, 8, 30));  // Winterzeit, nächstes Jahr
   assert.equal(uni.parseDate("01.07.2027", "09:30"), Date.UTC(2027, 6, 1, 7, 30));   // Sommerzeit
@@ -235,7 +233,7 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   const open = () => channels.find(c => c.id === C.voice1).permission_overwrites.some(o => o.id === R.member && BigInt(o.allow) & P.Connect);
   const voice = (sub, more = {}) => act(who.student, { commandName: "voice", opts: { sub, ...more } });
   assert(open()); await voice("sperren"); assert(!open()); await voice("entsperren"); assert(open());
-  assert.match(await voice("einladen", { mitglied: gast2 }), /noch nicht freigeschaltet/);
+  assert.match(await voice("einladen", { mitglied: gast2 }), /Regeln noch nicht akzeptiert/);
   delete store.get("tempVoice")[C.voice1]; delete store.get("tempVoiceState")[C.voice1];
   // Lernraum erstellen → Panel im Raum, alles per Knopf
   const tv = ctx.modules.tempvoice, host = as(R.member), friend = as(R.member), third = as(R.member);
@@ -248,7 +246,7 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   const perm = (who, bit) => { const o = raw().permission_overwrites.find(x => x.id === who); return BigInt(o?.allow || 0) & bit ? true : BigInt(o?.deny || 0) & bit ? false : null; };
   assert.match(await ui(friend, "lock"), /gehört/); assert.equal(perm(R.member, P.Connect), true);
   assert.match(await ui(host, "lock"), /🔒 Gesperrt/); assert.equal(perm(R.member, P.Connect), false);
-  assert.match(await ui(host, "invite", { kind: "users", values: [friend.id, gast2.id] }), /darf jetzt rein[\s\S]*noch nicht freigeschaltet/);
+  assert.match(await ui(host, "invite", { kind: "users", values: [friend.id, gast2.id] }), /darf jetzt rein[\s\S]*Regeln noch nicht akzeptiert/);
   assert(perm(friend.id, P.Connect) === true && perm(gast2.id, P.Connect) === null);
   assert.match(await ui(host, "kick", { kind: "users", values: [friend.id] }), /raus und gesperrt/); assert.equal(perm(friend.id, P.Connect), false);
   assert.match(await ui(host, "kick", { kind: "users", values: [who.mod.id] }), /Teammitglieder/);

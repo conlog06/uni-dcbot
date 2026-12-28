@@ -1,15 +1,13 @@
-// Zugang: „Regeln akzeptieren“ stellt nur eine Anfrage. Freischalten können ausschließlich der Owner und Administratoren.
-// Anfragen landen in channels.approvals · Von Hand: /student freischalten|entfernen|offen
-// Bis dahin sieht man nur den Start-Bereich und kann keine Befehle benutzen.
+// Zugang: „Regeln akzeptieren“ gibt sofort die Rolle 🎓 Student. Owner und Administratoren sehen jeden Neuen in
+// channels.approvals und können ihn nachträglich ablehnen: Rolle weg, und er kommt erst wieder rein, wenn ihn ein Admin freischaltet.
+// Von Hand: /student freischalten|entfernen|offen
 "use strict";
 const { SlashCommandBuilder, PermissionFlagsBits: P, ActionRowBuilder, ButtonBuilder, ButtonStyle, Events } = require("discord.js");
-
-const WAIT = 24 * 3600e3; // so lange nach einer Ablehnung keine neue Anfrage
 
 module.exports = ctx => {
   const { client, config, store, util } = ctx;
   const ranks = require("../ranks")(config);
-  const requests = store.get("joinRequests", {}); // userId → { at, created, tag, channel, message } oder { rejected: Zeitpunkt }
+  const requests = store.get("joinRequests", {}); // userId → { at, created, tag, channel, message } (noch nicht geprüft) oder { rejected: Zeitpunkt } (gesperrt)
   const save = () => store.set("joinRequests", requests);
   const isAdmin = i => i.guild.ownerId === i.user.id || !!i.memberPermissions?.has(P.Administrator);
   const isStudent = m => ranks.isId(config.roles.member) && !!m?.roles?.cache.has(config.roles.member);
@@ -18,25 +16,25 @@ module.exports = ctx => {
   const commands = [
     new SlashCommandBuilder().setName("student").setDescription("Zugang zum Server verwalten (nur Owner/Admins)")
       .setDefaultMemberPermissions(P.Administrator).setDMPermission(false)
-      .addSubcommand(s => s.setName("freischalten").setDescription("Jemanden ohne Anfrage freischalten").addUserOption(who))
-      .addSubcommand(s => s.setName("entfernen").setDescription("Zugang wieder nehmen").addUserOption(who))
-      .addSubcommand(s => s.setName("offen").setDescription("Offene Anfragen anzeigen"))
+      .addSubcommand(s => s.setName("freischalten").setDescription("Jemanden (wieder) reinlassen").addUserOption(who))
+      .addSubcommand(s => s.setName("entfernen").setDescription("Zugang nehmen und sperren").addUserOption(who))
+      .addSubcommand(s => s.setName("offen").setDescription("Wer ist neu und noch nicht geprüft?"))
   ];
 
   function card(id, r, result) {
-    const e = util.embed(result ? result.title : "🛂 Neue Anfrage", [
-      `<@${id}>${r.tag ? ` (${util.clean(r.tag)})` : ""} hat die Regeln akzeptiert und möchte rein.`,
+    const e = util.embed(result ? result.title : "🛂 Neu dabei", [
+      `<@${id}>${r.tag ? ` (${util.clean(r.tag)})` : ""} hat die Regeln akzeptiert.`,
       r.created ? `**Discord-Account:** erstellt <t:${Math.floor(r.created / 1000)}:R>${r.at - r.created < 7 * 86400e3 ? " ⚠️ **sehr neu**" : ""}` : "",
-      result ? `\n${result.text}` : "\n> Schalte nur frei, wen du kennst."].filter(Boolean).join("\n"));
+      result ? `\n${result.text}` : "\n> Hat die Rolle 🎓 Student schon. Kennst du die Person nicht, klick auf **Ablehnen**, dann ist sie wieder raus."].filter(Boolean).join("\n"));
     if (result) e.setColor(result.color);
     return { embeds: [e], allowedMentions: { parse: [] }, components: result ? [] : [new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`join:ok:${id}`).setLabel("Freischalten").setEmoji("✅").setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`join:ok:${id}`).setLabel("Passt").setEmoji("✅").setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId(`join:no:${id}`).setLabel("Ablehnen").setEmoji("✖️").setStyle(ButtonStyle.Danger))] };
   }
 
   const RESULT = {
-    ok: by => ({ title: "✅ Freigeschaltet", text: `Bestätigt von ${by}`, color: 0x2ecc71 }),
-    no: by => ({ title: "✖️ Abgelehnt", text: `Abgelehnt von ${by}`, color: 0xe74c3c }),
+    ok: by => ({ title: "✅ Bestätigt", text: `Bestätigt von ${by}`, color: 0x2ecc71 }),
+    no: by => ({ title: "✖️ Abgelehnt", text: `Abgelehnt von ${by}. Wieder reinlassen: \`/student freischalten\``, color: 0xe74c3c }),
     left: () => ({ title: "👋 Erledigt", text: "Hat den Server verlassen.", color: 0x777777 })
   };
 
@@ -48,11 +46,19 @@ module.exports = ctx => {
     if (msg) await msg.edit(card(id, r, result)).catch(() => {});
   }
 
-  /** Rolle geben → true, wenn es geklappt hat */
-  async function admit(member, by) {
-    if (!await member.roles.add(config.roles.member, `Freigeschaltet von ${by.tag}`).then(() => true, () => false)) return false;
-    await member.send(`✅ Du bist auf **${member.guild.name}** freigeschaltet. Mit \`/hilfe\` siehst du, was der Bot kann.`).catch(() => {});
+  /** Rolle geben und im Chat begrüßen → true, wenn es geklappt hat */
+  async function admit(member, why) {
+    if (!await member.roles.add(config.roles.member, why).then(() => true, () => false)) return false;
     await ctx.modules.community.welcome(member).catch(e => ctx.errors.log("Willkommen", e));
+    return true;
+  }
+
+  /** Rolle nehmen und sperren → true, wenn es geklappt hat */
+  async function reject(member, by) {
+    // Immer entfernen, nicht erst nachsehen: Der Zwischenspeicher kann die Rolle noch nicht kennen
+    if (!await member.roles.remove(config.roles.member, `Abgelehnt von ${by.tag}`).then(() => true, () => false)) return false;
+    requests[member.id] = { rejected: Date.now() }; save();
+    if (member.voice?.channelId) await member.voice.disconnect("Kein Zugang").catch(() => {});
     return true;
   }
 
@@ -62,23 +68,24 @@ module.exports = ctx => {
 
     // Nicht freigeschaltet → keine Befehle (dieses Modul läuft vor allen anderen)
     if (!known && i.isAutocomplete?.()) { await i.respond([]); return true; }
-    if (!known && i.isChatInputCommand()) { await reply("❌ Du bist noch nicht freigeschaltet."); return true; }
+    if (!known && i.isChatInputCommand()) { await reply("❌ Akzeptier zuerst die Regeln."); return true; }
 
     if (i.isButton() && i.customId === "rules:accept") {
       if (!ranks.isId(config.roles.member)) return reply("❌ Die Rolle 🎓 Student fehlt – ein Admin muss `/setup` ausführen.");
       if (isStudent(i.member)) return reply("Du bist schon freigeschaltet. ✅");
       const r = requests[i.user.id];
-      if (r?.message) return reply("⏳ Deine Anfrage ist schon da. Ein Admin schaut sie sich an.");
-      if (r?.rejected && Date.now() - r.rejected < WAIT) return reply(`❌ Deine Anfrage wurde abgelehnt. Neu versuchen kannst du es <t:${Math.floor((r.rejected + WAIT) / 1000)}:R>.`);
+      if (r?.rejected) return reply("❌ Du wurdest abgelehnt. Wenn das ein Irrtum ist, melde dich bei einem Admin.");
+      if (r?.busy) return reply("⏳ Einen Moment …"); // Doppelklick
       const ch = await util.channel(client, config.channels.approvals);
       if (!ch) return reply("❌ Der Kanal für Anfragen fehlt – ein Admin muss `/setup` nochmal ausführen.");
-      // Sofort merken, damit ein Doppelklick keine zweite Anfrage stellt
-      const req = requests[i.user.id] = { at: Date.now(), created: i.user.createdTimestamp, tag: i.user.tag, channel: ch.id, message: "wird gesendet" };
-      const roles = [config.roles.ranks.owner, config.roles.ranks.admin].filter(id => ranks.isId(id) && i.guild.roles.cache.has(id));
-      const msg = await ch.send({ ...card(i.user.id, req), content: roles.map(id => `<@&${id}>`).join(" ") || undefined, allowedMentions: { roles } })
-        .catch(e => { delete requests[i.user.id]; throw e; });
-      req.message = msg.id; save();
-      return reply("📨 Danke, Regeln akzeptiert! Sobald ein Admin sie bestätigt, siehst du alle Kanäle.");
+      const req = requests[i.user.id] = { at: Date.now(), created: i.user.createdTimestamp, tag: i.user.tag, channel: ch.id, busy: true };
+      try {
+        if (!await admit(i.member, "Regeln akzeptiert")) { delete requests[i.user.id]; return reply("❌ Ich konnte dir die Rolle nicht geben – bitte melde dich bei einem Admin."); }
+        const roles = [config.roles.ranks.owner, config.roles.ranks.admin].filter(id => ranks.isId(id) && i.guild.roles.cache.has(id));
+        const msg = await ch.send({ ...card(i.user.id, req), content: roles.map(id => `<@&${id}>`).join(" ") || undefined, allowedMentions: { roles } });
+        req.message = msg.id;
+      } finally { delete req.busy; if (!req.message) delete requests[i.user.id]; save(); }
+      return reply("✅ Danke, du bist drin! Mit `/hilfe` siehst du, was der Bot kann.");
     }
 
     if (i.isButton() && /^join:(ok|no):/.test(i.customId)) {
@@ -88,13 +95,12 @@ module.exports = ctx => {
       const member = await i.guild.members.fetch(id).catch(() => null);
       if (!member) { delete requests[id]; save(); await i.update(card(id, r, RESULT.left())); return true; }
       if (what === "ok") {
-        if (!await admit(member, i.user)) return reply("❌ Ich konnte die Rolle nicht geben – meine Rolle muss über 🎓 Student stehen.");
-        delete requests[id];
+        if (!isStudent(member) && !await admit(member, `Bestätigt von ${i.user.tag}`)) return reply("❌ Ich konnte die Rolle nicht geben – meine Rolle muss über 🎓 Student stehen.");
+        delete requests[id]; save();
       } else {
-        requests[id] = { rejected: Date.now() };
-        await member.send(`✖️ Deine Anfrage auf **${i.guild.name}** wurde abgelehnt.`).catch(() => {});
+        if (!await reject(member, i.user)) return reply("❌ Ich konnte die Rolle nicht entfernen – meine Rolle muss über 🎓 Student stehen.");
+        await member.send(`✖️ Du hast keinen Zugang mehr zu **${i.guild.name}**. Wenn das ein Irrtum ist, melde dich bei einem Admin.`).catch(() => {});
       }
-      save();
       await i.update(card(id, r, RESULT[what](i.user)));
       return true;
     }
@@ -104,20 +110,21 @@ module.exports = ctx => {
     const sub = i.options.getSubcommand();
     if (sub === "offen") {
       const open = Object.entries(requests).filter(([, r]) => r.message);
-      return reply((open.length ? `🛂 **Offene Anfragen (${open.length})**\n${open.map(([id, r]) => `<@${id}> · https://discord.com/channels/${i.guildId}/${r.channel}/${r.message}`).join("\n")}` : "Keine offenen Anfragen.").slice(0, 1900));
+      return reply((open.length ? `🛂 **Noch nicht geprüft (${open.length})**\n${open.map(([id, r]) => `<@${id}> · https://discord.com/channels/${i.guildId}/${r.channel}/${r.message}`).join("\n")}` : "Alle geprüft.").slice(0, 1900));
     }
     if (!ranks.isId(config.roles.member)) return reply("❌ Zuerst `/setup` ausführen.");
     const target = i.options.getMember("mitglied");
     if (!target) return reply("❌ Diese Person ist nicht auf dem Server.");
     if (target.user.bot) return reply("❌ Bots bekommen automatisch die Rolle 🤖 Bot.");
     if (sub === "entfernen") {
-      if (!isStudent(target)) return reply("Diese Person ist nicht freigeschaltet.");
-      const ok = await target.roles.remove(config.roles.member, `von ${i.user.tag}`).then(() => true, () => false);
-      if (ok && target.voice?.channelId) await target.voice.disconnect("Zugang entfernt").catch(() => {});
-      return reply(ok ? `👋 ${target} sieht nur noch den Start-Bereich.` : "❌ Ich konnte die Rolle nicht entfernen.");
+      if (target.id === i.guild.ownerId) return reply("❌ Der Owner bleibt.");
+      const open = requests[target.id];
+      if (!await reject(target, i.user)) return reply("❌ Ich konnte die Rolle nicht entfernen – meine Rolle muss über 🎓 Student stehen.");
+      await close(target.id, open, RESULT.no(i.user));
+      return reply(`👋 ${target} sieht nur noch den Start-Bereich und kommt nur mit \`/student freischalten\` wieder rein.`);
     }
     if (isStudent(target)) return reply("Diese Person ist schon freigeschaltet.");
-    if (!await admit(target, i.user)) return reply("❌ Ich konnte die Rolle nicht geben – meine Rolle muss über 🎓 Student stehen.");
+    if (!await admit(target, `Freigeschaltet von ${i.user.tag}`)) return reply("❌ Ich konnte die Rolle nicht geben – meine Rolle muss über 🎓 Student stehen.");
     const r = requests[target.id];
     delete requests[target.id]; save();
     await close(target.id, r, RESULT.ok(i.user));

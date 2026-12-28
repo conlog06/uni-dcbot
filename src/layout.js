@@ -10,7 +10,7 @@ const ROLES = [
     P.KickMembers, P.BanMembers, P.ModerateMembers, P.ManageMessages, P.ManageThreads, P.ManageNicknames,
     P.MuteMembers, P.DeafenMembers, P.MoveMembers, P.ManageEvents, P.ViewAuditLog] },
   { key: "bots", name: "🤖 Bot", color: "#5865F2", hoist: true, permissions: [] }, // bekommt jeder Bot automatisch
-  { key: "member", name: "🎓 Student", color: "#3B82F6", hoist: true, permissions: [] } // erst nach Bestätigung durch Owner/Admin
+  { key: "member", name: "🎓 Student", color: "#3B82F6", hoist: true, permissions: [] } // nach „Regeln akzeptieren“, Owner/Admins können ablehnen
 ];
 
 // Vorschläge beim Eintragen von Klausuren (freier Text geht auch)
@@ -26,7 +26,7 @@ const LAYOUT = [
     { key: "counters.members", counter: "members" }
   ] },
   { key: "catStart", name: "📌 START", access: "public", channels: [
-    { key: "rules", name: "📜・regeln", topic: "Regeln akzeptieren, dann schaltet dich ein Admin frei" },
+    { key: "rules", name: "📜・regeln", topic: "Regeln akzeptieren, dann siehst du alle Kanäle" },
     { key: "news", name: "📢・ankündigungen", topic: "Wichtiges rund um Uni und Server", announcement: true }
   ] },
   { key: "catUni", name: "🎓 UNI", access: "write", channels: [
@@ -46,7 +46,7 @@ const LAYOUT = [
     { key: "voice2", name: "📚 Lernraum 2", voice: true }
   ] },
   { key: "catTeam", name: "🔒 TEAM", access: "admin", channels: [
-    { key: "approvals", name: "🛂・anfragen", topic: "Wer darf rein? Nur Owner und Admins können bestätigen" },
+    { key: "approvals", name: "🛂・anfragen", topic: "Wer ist neu? Nur Owner und Admins können ablehnen" },
     { key: "modLog", name: "🛡️・mod-log", access: "modlog" }
   ] }
 ];

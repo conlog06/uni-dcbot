@@ -15,7 +15,7 @@ Nur für den Studiengang Wirtschaftsinformatik. Richtet den Discord mit einem Be
 **🗑️ Alles löschen & neu** in `/setup` löscht alle bisherigen Kanäle samt Nachrichten und baut den Server neu auf. Vorher muss man `LÖSCHEN` eintippen. Auch alle alten Rollen verschwinden, außer denen aus dem Aufbau und denen anderer Bots. Mitglieder und Klausurplan bleiben. Gesichert wird nur der Aufbau, nicht die Nachrichten.
 
 ## Zugang
-Neue sehen nur Regeln und Ankündigungen. Ein Klick auf „Regeln akzeptieren“ schickt eine Anfrage nach **🛂・anfragen**. Freischalten können nur der Owner und Admins, per Knopf oder mit `/student freischalten`. Moderatoren können das nicht.
+Neue sehen nur Regeln und Ankündigungen. „Regeln akzeptieren“ gibt sofort die Rolle 🎓 Student. Jeder Neue erscheint in **🛂・anfragen**. Owner und Admins können dort **Ablehnen**: Die Rolle ist weg, und die Person kommt nur mit `/student freischalten` wieder rein. Moderatoren können das nicht.
 
 ## Eigene Lernräume
 Wer **➕ Lernraum erstellen** betritt, bekommt einen eigenen Sprachkanal. Im Chat des Raums liegt ein Panel: Name, Plätze, sperren, verstecken, einladen, rauswerfen, übergeben, Lern-Timer. Alternativ `/voice`; `/voice panel` postet das Panel neu.
