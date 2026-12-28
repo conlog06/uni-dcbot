@@ -21,7 +21,10 @@ Neue sehen nur Regeln und Ankündigungen. „Regeln akzeptieren“ gibt sofort d
 Wer **➕ Lernraum erstellen** betritt, bekommt einen eigenen Sprachkanal. Im Chat des Raums liegt ein Panel: Name, Plätze, sperren, verstecken, einladen, rauswerfen, übergeben, Lern-Timer. Alternativ `/voice`; `/voice panel` postet das Panel neu.
 
 ## Lerntermine
-In **➕・termin-erstellen** auf den Knopf klicken (oder `/termine hinzufuegen`): Der Bot postet einen Termin mit **Teilnehmen**-Knopf in **📆・lerntermine**. 5 Minuten vorher legt der Bot einen Lernraum an, den nur die Teilnehmer (und das Team) sehen, und erwähnt sie. Wer später noch auf **Noch teilnehmen** klickt, sieht ihn auch. Bleibt der Raum leer, verschwindet er 30 Minuten nach Beginn. Ist der Termin vorbei, löscht der Bot ihn samt Erwähnungen, abgesagte nach spätestens 24 Stunden.
+In **➕・termin-erstellen** auf den Knopf klicken (oder `/termine hinzufuegen`): Der Bot postet einen Termin mit **Teilnehmen**-Knopf in **📆・lerntermine**. 5 Minuten vorher legt der Bot einen Lernraum an, den nur die Teilnehmer (und das Team) sehen, und erwähnt sie. Wer später noch auf **Noch teilnehmen** klickt, sieht ihn auch. Bleibt der Raum leer, verschwindet er 30 Minuten nach Beginn. Ist der Termin vorbei, löscht der Bot ihn samt Erwähnungen, abgesagte nach 30 Minuten.
+
+## Autodelete
+`/autodelete an zeit:2h` löscht Nachrichten im Kanal immer nach 2 Stunden (1 Minute bis 30 Tage). Angepinntes, laufende Umfragen und Timer bleiben. Nachrichten von vor dem Einschalten bleiben, außer mit `auch_alte:True`. Nach **Alles löschen & neu** muss man es neu einschalten.
 
 ## Anpassen
 - Klausurtermine: in Discord mit `/klausur`, Startwerte in `src/exams.js`
@@ -33,7 +36,7 @@ In **➕・termin-erstellen** auf den Knopf klicken (oder `/termine hinzufuegen`
 |---|---|
 | 🎓 Student | `/klausur import` `/klausur eintragen` `/klausur entfernen` `/klausur liste` `/termine hinzufuegen` `/termine liste` `/termine absagen` `/lernen start` `/lernen stopp` `/lernen stand` `/umfrage` `/voice` `/hilfe` `/userinfo` `/serverinfo` |
 | ⚔️ Moderator+ | `/timeout` `/timeout-ende` `/dwarn` `/dwarns` `/dwarn-entfernen` `/notiz` `/notizen` `/clear` `/kick` `/ban` `/unban` `/lockdown` |
-| 🛡️ Admin | `/setup` `/student freischalten` `/student entfernen` `/student offen` `/ankuendigung` `/backup` `/regelnpanel` |
+| 🛡️ Admin | `/setup` `/student freischalten` `/student entfernen` `/student offen` `/autodelete an` `/autodelete aus` `/autodelete liste` `/ankuendigung` `/backup` `/regelnpanel` |
 
 `/klausur import` liest Termine aus einem Foto des Prüfungsplans. Die Texterkennung läuft im Bot selbst, das Bild geht an keinen Erkennungsdienst.
 

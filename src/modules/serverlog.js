@@ -19,9 +19,11 @@ module.exports = ({ client, config, util }) => {
       },
       [Events.GuildMemberRemove]: m => ours(m.guild) && log("📤 Verlassen", `${m.user} (${m.user.tag})${m.joinedTimestamp ? `\nWar dabei seit <t:${Math.floor(m.joinedTimestamp / 1000)}:R>` : ""}`, 0x95a5a6, m.user.displayAvatarURL()),
       [Events.MessageDelete]: msg => {
+        if (util.quiet.delete(msg.id)) return; // von /autodelete
         if (!ours(msg.guild) || msg.partial || msg.author?.bot) return;
         return log("🗑️ Nachricht gelöscht", `Von ${msg.author} in ${msg.channel}\n\n${quote(msg.content)}${msg.attachments.size ? `\n📎 ${msg.attachments.size} Anhang/Anhänge` : ""}`, 0xe74c3c);
       },
+      [Events.MessageBulkDelete]: msgs => { for (const id of msgs.keys()) util.quiet.delete(id); },
       [Events.MessageUpdate]: (before, after) => {
         if (!ours(after.guild) || before.partial || after.author?.bot || before.content === after.content) return;
         return log("✏️ Nachricht bearbeitet", `Von ${after.author} in ${after.channel} – [zur Nachricht](${after.url})\n\n**Vorher:** ${quote(before.content)}\n\n**Nachher:** ${quote(after.content)}`, 0x3498db);

@@ -65,6 +65,7 @@ module.exports = config => {
   }
 
   return {
+    quiet: new Set(), // Nachrichten-IDs, deren Löschen nicht ins Mod-Log soll
     color, later, embed, channel, clean, duration, members,
     isStaff: member => hasRole(member, config.roles.staff)
   };

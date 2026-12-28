@@ -14,6 +14,7 @@ const member = i => ({ user: user(i, i === BOT), roles: members.get(i), joined_a
 const guild = { id: G, name: "Test", owner_id: OWNER, features: [], icon: null, verification_level: 0, explicit_content_filter: 0, default_message_notifications: 0,
   preferred_locale: "en-US", premium_tier: 0, nsfw_level: 0, mfa_level: 0, afk_timeout: 300, system_channel_flags: 0, emojis: [], stickers: [], roles };
 
+let query = new URLSearchParams();
 function route(m, p, b) {
   let x;
   if (p === `/guilds/${G}/roles`) {
@@ -40,7 +41,7 @@ function route(m, p, b) {
   if (p === "/users/@me") return { ...user(BOT, true), avatar: "abc" };
   if ((x = p.match(/^\/channels\/(\d+)\/messages(?:\/(\d+))?$/))) {
     if (m === "POST") { sent.push(b); const e = b.embeds || []; for (const k of e) assert((k.description || "").length <= 4096); const n = { id: id(), channel_id: x[1], author: user(BOT, true), content: b.content || "", embeds: e, components: b.components, attachments: [], mentions: [], mention_roles: [], timestamp: new Date().toISOString(), type: 0 }; messages.set(n.id, n); return n; }
-    if (!x[2]) return [...messages.values()].filter(k => k.channel_id === x[1]);
+    if (!x[2]) return [...messages.values()].filter(k => k.channel_id === x[1] && (!query.get("before") || BigInt(k.id) < BigInt(query.get("before")))).sort((a, b) => BigInt(b.id) > BigInt(a.id) ? 1 : -1).slice(0, Number(query.get("limit") || 50));
     if (m === "DELETE") { messages.delete(x[2]); return null; }
     const n = messages.get(x[2]); if (n && n.channel_id !== x[1]) return undefined; if (n && m === "PATCH") Object.assign(n, { embeds: b.embeds, components: b.components }); return n;
   }
@@ -53,12 +54,13 @@ function route(m, p, b) {
   if ((x = p.match(/^\/channels\/(\d+)\/permissions\/(\d+)$/)) && m === "PUT") {
     const c = channels.find(k => k.id === x[1]); c.permission_overwrites = [...c.permission_overwrites.filter(o => o.id !== x[2]), { id: x[2], type: b.type, allow: String(b.allow), deny: String(b.deny) }]; return null; }
   if ((x = p.match(/^\/channels\/(\d+)\/messages\/(\d+)\/threads$/))) return { id: x[2], guild_id: G, parent_id: x[1], owner_id: BOT, type: 11, name: b.name, thread_metadata: { archived: false, locked: false, auto_archive_duration: 10080, archive_timestamp: new Date().toISOString() } };
+  if ((x = p.match(/^\/channels\/(\d+)\/messages\/bulk-delete$/))) { assert(b.messages.length >= 2 && b.messages.length <= 100); b.messages.forEach(k => messages.delete(k)); return null; }
   if (p === "/users/@me/channels") return { id: id(), type: 1, recipients: [user(b.recipient_id)] };
   throw Error(`Route fehlt: ${m} ${p}`);
 }
 
 const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push(c)); q.on("end", () => {
-  const p = q.url.replace(/^\/v\d+/, "").split("?")[0]; let out, code = 200;
+  const p = q.url.replace(/^\/v\d+/, "").split("?")[0]; query = new URLSearchParams(q.url.split("?")[1]); let out, code = 200;
   calls[q.method + " " + p.replace(/\d{10,}/g, "x")] = (calls[q.method + " " + p.replace(/\d{10,}/g, "x")] || 0) + 1;
   try { const raw = Buffer.concat(d).toString(); let b = {}; if (raw) b = JSON.parse(raw.startsWith("--") ? raw.match(/name="payload_json"[\s\S]*?\r\n\r\n([\s\S]*?)\r\n--/)[1] : raw); out = route(q.method, p, b); if (out === undefined) { code = 404; out = { code: 10008, message: "Unknown" }; } }
   catch (e) { errors.push(`${q.method} ${p}: ${e.message}`); code = 400; out = { code: 50035, message: e.message }; }
@@ -149,7 +151,7 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
       isChatInputCommand: () => !!props.commandName, isButton: () => props.kind === "button", isStringSelectMenu: () => props.kind === "menu", isUserSelectMenu: () => props.kind === "users", isModalSubmit: () => props.kind === "modal", isAutocomplete: () => props.kind === "auto", respond: async l => out.push(l.map(x => x.name).join(",") || "leer"),
       fields: { getTextInputValue: k => props.input[k] }, ...props };
     const o = props.opts || {};
-    i.options = { getSubcommand: () => o.sub, getFocused: () => o.typed, getString: k => o[k] ?? null, getInteger: k => o[k] ?? null, getUser: k => o[k]?.user ?? null, getMember: k => o[k] ?? null, getRole: () => null, getAttachment: k => o[k] ?? null };
+    i.options = { getSubcommand: () => o.sub, getFocused: () => o.typed, getString: k => o[k] ?? null, getInteger: k => o[k] ?? null, getUser: k => o[k]?.user ?? null, getMember: k => o[k] ?? null, getRole: () => null, getChannel: k => o[k] ?? null, getBoolean: k => o[k] ?? null, getAttachment: k => o[k] ?? null };
     for (const mod of Object.values(ctx.modules)) if (mod.handle && await mod.handle(i)) return out.join(" | ");
     throw Error("nicht behandelt: " + (props.commandName || props.customId));
   }
@@ -313,9 +315,30 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   // Absagen, niemand dabei, Bot war zu lange aus → kein Raum
   const plan2 = async () => { await tm(who.student, { sub: "hinzufuegen", thema: "BWL", datum: "morgen", uhrzeit: "10:00" }); return Object.entries(store.get("meetings").items).at(-1); };
   let [n2, m2] = await plan2(); m2.users.push(pal.id); assert.match(await tm(who.student, { sub: "absagen", nummer: n2 }), /abgesagt/); assert(sent.at(-1).content.includes(pal.id) && panelLast());
-  await mt.tick(m2.cancelledAt + 60e3); assert.equal(left(m2), 2, "Absage bleibt kurz stehen"); await mt.tick(m2.at); assert(!its[n2] && left(m2) === 0); [n2, m2] = await plan2(); m2.users = []; await mt.tick(m2.at - 60e3); assert(!its[n2] && left(m2) === 0);
+  await mt.tick(m2.cancelledAt + 29 * 60e3); assert.equal(left(m2), 2, "Absage bleibt kurz stehen"); await mt.tick(m2.cancelledAt + 30 * 60e3); assert(!its[n2] && left(m2) === 0); [n2, m2] = await plan2(); m2.users = []; await mt.tick(m2.at - 60e3); assert(!its[n2] && left(m2) === 0);
   [n2, m2] = await plan2(); await mt.tick(m2.at + 20 * 60e3); assert(!its[n2] && voiceCount() === v0);
   await tm(who.student, { sub: "hinzufuegen", thema: "Umzug", datum: "morgen", uhrzeit: "10:00" });
+  // Autodelete
+  const { SnowflakeUtil } = require("discord.js"), ad = ctx.modules.autodelete, auto = (m, o) => act(m, { commandName: "autodelete", opts: o });
+  const bwl = g.channels.cache.get(C.subject.bwl), H = 3600e3, N = Date.now();
+  let step = 0; const put = (age, more = {}) => { const k = String(SnowflakeUtil.generate({ timestamp: N - age, increment: BigInt(++step) }));
+    messages.set(k, { id: k, channel_id: bwl.id, author: user(who.student.id, false), content: "x", embeds: [], components: [], attachments: [], mentions: [], mention_roles: [], pinned: false, timestamp: new Date(N - age).toISOString(), type: 0, ...more }); return k; };
+  assert.match(await auto(who.mod, { sub: "an", zeit: "1h", kanal: bwl }), /Nur Admins/);
+  for (const z of ["abc", "0m", "31d", "5x"]) assert.match(await auto(who.admin, { sub: "an", zeit: z, kanal: bwl }), /Zeit wie/);
+  assert.match(await auto(who.admin, { sub: "an", zeit: "1h", kanal: g.channels.cache.get(C.exams) }), /verwaltet der Bot selbst/);
+  const before1 = put(5 * H);
+  assert.match(await auto(who.admin, { sub: "an", zeit: "2h", kanal: bwl }), /nach \*\*2 Stunden\*\*\. Was vor/);
+  const later1 = put(-10 * 60e3), later2 = put(-20 * 60e3), late = put(-2 * H), pin = put(-10 * 60e3, { pinned: true });
+  await ad.tick(N + 1 * H); assert(messages.has(later1), "nicht zu früh");
+  await ad.tick(N + 2.5 * H); assert(!messages.has(later1) && !messages.has(later2) && [before1, late, pin].every(k => messages.has(k)));
+  assert.match(await auto(who.admin, { sub: "liste" }), /2 Stunden/);
+  // auch alte, einzelne sehr alte, laufende Umfrage bleibt, kein Eintrag im Mod-Log
+  const ancient = put(20 * 86400e3), pollId = put(6 * H); store.get("polls")[pollId] = { ended: false };
+  assert.match(await auto(who.admin, { sub: "an", zeit: "1h", kanal: bwl, auch_alte: true }), /auch die alten/);
+  await ad.tick(N + 60e3); assert(!messages.has(before1) && !messages.has(ancient) && [pollId, pin, late].every(k => messages.has(k)));
+  const logged = messages.size; await ctx.modules.serverlog.events.messageDelete({ id: ancient, guild: g, author: who.student.user, channel: bwl, content: "x", attachments: new Map() }); assert.equal(messages.size, logged);
+  assert.match(await auto(who.admin, { sub: "aus", kanal: bwl }), /nichts mehr/); await ad.tick(N + 9 * H); assert(messages.has(late));
+  delete store.get("polls")[pollId]; [pollId, pin, late].forEach(k => messages.delete(k));
   assert.match(await act(who.student, { commandName: "umfrage", opts: { frage: "Lerntreffen?", optionen: "Mo;Di" } }), /gestartet/);
   for (const c of ["hilfe", "serverinfo", "userinfo", "setup"]) await act(who.admin, { commandName: c });
 

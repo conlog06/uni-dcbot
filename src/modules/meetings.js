@@ -8,7 +8,7 @@ const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, Modal
 const MIN = 60e3, BEFORE = 5 * MIN;
 const WAIT = 30 * MIN; // so lange nach Beginn bleibt ein leerer Raum stehen
 const LATE = 15 * MIN; // war der Bot aus: bis dahin wird der Raum noch nachgeholt
-const GONE = 24 * 60 * MIN; // abgesagte Termine bleiben so lange sichtbar (höchstens bis zum Termin)
+const GONE = 30 * MIN; // abgesagte Termine bleiben so lange sichtbar (höchstens bis zum Termin)
 const MAX_OPEN = 5;    // offene Termine pro Person
 
 module.exports = ctx => {
