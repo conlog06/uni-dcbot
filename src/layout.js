@@ -11,7 +11,7 @@ const ROLES = [
     P.KickMembers, P.BanMembers, P.ModerateMembers, P.ManageMessages, P.ManageThreads, P.ManageNicknames,
     P.MuteMembers, P.DeafenMembers, P.MoveMembers, P.ManageEvents, P.ViewAuditLog] },
   { key: "bots", name: "🤖 Bot", color: "#5865F2", hoist: true, permissions: [] }, // bekommt jeder Bot automatisch
-  { key: "member", name: "🎓 Student", color: "#3B82F6", hoist: true, permissions: [] } // nach „Regeln akzeptieren“
+  { key: "member", name: "🎓 Student", color: "#3B82F6", hoist: true, permissions: [] } // erst nach Bestätigung durch Owner/Admin
 ];
 
 // Fächer beim ersten /setup, danach mit /fach ändern
@@ -23,7 +23,7 @@ const SUBJECTS = [
 ];
 
 // access:
-//   public   alle sehen & lesen (auch ohne akzeptierte Regeln)     read     Studenten lesen, Moderator+ schreibt
+//   public   alle sehen & lesen (auch ohne Freischaltung)     read     Studenten lesen, Moderator+ schreibt
 //   write    Studenten lesen & schreiben                           voice    Studenten reden
 //   log      Studenten lesen, nur der Bot schreibt                 silent   Studenten können rein, niemand spricht
 //   listen   wie silent, auch ohne Bildschirm teilen               stats    alle sehen, niemand kann rein
@@ -35,7 +35,7 @@ const START = [
   ] },
   { key: "catStart", name: "📌 START", access: "public", channels: [
     { key: "welcome", name: "👋・willkommen", topic: "Schön, dass du da bist!" },
-    { key: "rules", name: "📜・regeln", topic: "Regeln lesen und akzeptieren, um alle Kanäle zu sehen" },
+    { key: "rules", name: "📜・regeln", topic: "Regeln akzeptieren, dann schaltet dich ein Admin frei" },
     { key: "news", name: "📢・ankündigungen", topic: "Wichtiges rund um Uni und Server", announcement: true },
     { key: "guide", name: "🧭・so-gehts", access: "log", topic: "Was der Bot kann" },
     { key: "selfRoles", name: "🎭・rollen", access: "log", topic: "Studiengang, Semester und Benachrichtigungen" }
@@ -66,6 +66,7 @@ const START = [
 
 const END = [
   { key: "catTeam", name: "🔒 TEAM", access: "mod", channels: [
+    { key: "approvals", name: "🛂・anfragen", access: "admin", topic: "Wer darf rein? Nur Owner und Admins können bestätigen" },
     { key: "teamChat", name: "💼・team-chat" },
     { key: "adminChat", name: "👑・admin-chat", access: "admin" },
     { key: "modLog", name: "🛡️・mod-log", access: "modlog" },

@@ -12,6 +12,9 @@ Richtet einen Uni-Discord mit einem Befehl komplett ein: Rollen, Channels, Recht
 
 `/setup` kann man beliebig oft wiederholen: Fehlendes wird ergänzt, gelöscht wird nichts. Bei den Bot-Kanälen setzt es die Rechte neu.
 
+## Zugang
+Neue sehen nur den Start-Bereich. „Regeln akzeptieren“ fragt Name und Studiengang ab und schickt eine Anfrage nach **🛂・anfragen**. Freischalten können nur der Owner und Admins, per Knopf oder mit `/student freischalten`. Moderatoren können das nicht.
+
 ## Anpassen
 - Fächer: in Discord mit `/fach hinzufuegen` und `/fach archivieren`
 - Rollen und Channels: `src/layout.js`
@@ -23,7 +26,7 @@ Richtet einen Uni-Discord mit einem Befehl komplett ein: Rollen, Channels, Recht
 |---|---|
 | 🎓 Student | `/klausur import` `/klausur eintragen` `/klausur entfernen` `/klausur liste` `/lernen start` `/lernen stopp` `/lernen stand` `/fach liste` `/umfrage` `/voice` `/hilfe` `/userinfo` `/serverinfo` |
 | ⚔️ Moderator+ | `/timeout` `/timeout-ende` `/dwarn` `/dwarns` `/dwarn-entfernen` `/notiz` `/notizen` `/clear` `/kick` `/ban` `/unban` `/lockdown` |
-| 🛡️ Admin | `/setup` `/fach hinzufuegen` `/fach archivieren` `/ankuendigung` `/backup` `/regelnpanel` `/rollen-panel` |
+| 🛡️ Admin | `/setup` `/student freischalten` `/student entfernen` `/student offen` `/fach hinzufuegen` `/fach archivieren` `/ankuendigung` `/backup` `/regelnpanel` `/rollen-panel` |
 
 `/klausur import` liest Termine aus einem Foto des Prüfungsplans. Die Texterkennung läuft im Bot selbst, das Bild geht an keinen Erkennungsdienst.
 

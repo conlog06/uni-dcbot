@@ -100,7 +100,7 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
     ["selfRoles", P.ViewChannel, in_], ["exams", P.ViewChannel, in_], ["exams", P.SendMessages, "admin"], ["timer", P.SendMessages, in_],
     ["subjects.bwl.chat", P.SendMessages, in_], ["subjects.datenbanken.questions", P.SendMessages, in_], ["subjects.programmieren.files", P.AttachFiles, in_],
     ["voice1", P.Speak, in_], ["silent", P.Connect, in_], ["silent", P.Speak, "admin"], ["afk", P.Speak, "admin"],
-    ["teamChat", P.ViewChannel, "mod admin"], ["modLog", P.ViewChannel, "mod admin"], ["modLog", P.SendMessages, "admin"], ["adminChat", P.ViewChannel, "admin"]
+    ["teamChat", P.ViewChannel, "mod admin"], ["approvals", P.ViewChannel, "admin"], ["modLog", P.ViewChannel, "mod admin"], ["modLog", P.SendMessages, "admin"], ["adminChat", P.ViewChannel, "admin"]
   ];
   for (const [ch, p, ok] of expect) {
     const list = Object.keys(who).filter(k => can(who[k], ch, p)).join(" ");
@@ -125,9 +125,28 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
     for (const mod of Object.values(ctx.modules)) if (mod.handle && await mod.handle(i)) return out.join(" | ");
     throw Error("nicht behandelt: " + (props.commandName || props.customId));
   }
-  // Regeln akzeptieren gibt die Mitglied-Rolle
-  await act(who.neu, { kind: "button", customId: "rules:accept" });
-  assert(members.get(who.neu.id).includes(R.member) && members.get(who.neu.id).includes(ctx.modules.selfroles.notify("Klausuren")));
+  // Zugang: Regeln akzeptieren stellt nur eine Anfrage, nur Owner/Admin schalten frei
+  const studentRole = m => members.get(m.id).includes(R.member), form = { name: "Max Muster", course: "WI, 1. Semester", note: "" };
+  const press = (m, id) => act(m, { kind: "button", customId: id }), send = m => act(m, { kind: "modal", customId: "join:form", input: form });
+  for (const c of ["umfrage", "hilfe", "klausur", "student"]) assert.match(await act(who.neu, { commandName: c, opts: { sub: "liste", frage: "x" } }), /nicht freigeschaltet/);
+  assert.equal(await press(who.neu, "rules:accept"), "modal");
+  assert.match(await send(who.neu), /Anfrage ist raus/);
+  assert(!studentRole(who.neu), "ohne Bestätigung keine Rolle");
+  assert(sent.at(-1).content.includes(R.ranks.admin) && [...messages.values()].at(-1).channel_id === C.approvals);
+  assert.match(await press(who.neu, "rules:accept"), /schon da/);
+  for (const m of [who.neu, who.student, who.mod]) assert.match(await press(m, `join:ok:${who.neu.id}`), /nur der Owner und Admins/);
+  assert.match(await act(who.mod, { commandName: "student", opts: { sub: "freischalten", mitglied: who.neu } }), /nur der Owner und Admins/);
+  assert(!studentRole(who.neu));
+  assert.match(await press(who.admin, `join:ok:${who.neu.id}`), /Freigeschaltet/);
+  assert(studentRole(who.neu) && members.get(who.neu.id).includes(ctx.modules.selfroles.notify("Klausuren")));
+  assert.match(await press(who.admin, `join:ok:${who.neu.id}`), /schon erledigt/);
+  // Ablehnen: keine Rolle, 24 Stunden Sperre · Owner (ohne Admin-Rolle) darf auch
+  const random = as(); await send(random);
+  const chef = g.members.cache.get(OWNER);
+  assert.match(await press(chef, `join:no:${random.id}`), /Abgelehnt/);
+  assert(!studentRole(random)); assert.match(await press(random, "rules:accept"), /abgelehnt/);
+  assert.match(await act(who.admin, { commandName: "student", opts: { sub: "freischalten", mitglied: random } }), /ist freigeschaltet/);
+  assert(studentRole(random));
   // Neuer Bot: Bot-Rolle, keine Willkommensnachricht, sieht die Community-Kanäle
   assert(members.get(BOT).includes(R.bots));
   const nb = id(); members.set(nb, []);
@@ -137,7 +156,7 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   assert(g.channels.cache.get(C.chat).permissionsFor(R.bots).has(P.ViewChannel) && !g.channels.cache.get(C.teamChat).permissionsFor(R.bots).has(P.ViewChannel));
  // Klausurplan, Erinnerung, Timer
   const uni = ctx.modules.uni, inTimer = { channelId: C.timer, channel: g.channels.cache.get(C.timer) }, gast = as();
-  assert.match(await act(gast, { commandName: "klausur", opts: { sub: "eintragen", name: "X", datum: "01.01.2099" } }), /Regeln/);
+  assert.match(await act(gast, { commandName: "klausur", opts: { sub: "eintragen", name: "X", datum: "01.01.2099" } }), /nicht freigeschaltet/);
   const T0 = Date.UTC(2026, 11, 27, 14);
   assert.equal(uni.parseDate("21.01.", "09:30", T0), Date.UTC(2027, 0, 21, 8, 30));  // Winterzeit, nächstes Jahr
   assert.equal(uni.parseDate("01.07.2027", "09:30"), Date.UTC(2027, 6, 1, 7, 30));   // Sommerzeit

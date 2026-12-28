@@ -34,7 +34,8 @@ const client = new Client({
   partials: [Partials.Channel, Partials.GuildMember, Partials.Message, Partials.User]
 });
 
-const MODULES = ["server", "moderation", "community", "subjects", "selfroles", "tempvoice", "security", "warnings", "uni", "serverlog", "counters", "backup"];
+// „access“ muss zuerst kommen: Es sperrt Befehle für alle, die noch nicht freigeschaltet sind
+const MODULES = ["access", "server", "moderation", "community", "subjects", "selfroles", "tempvoice", "security", "warnings", "uni", "serverlog", "counters", "backup"];
 
 (async () => {
   await store.init(config); // MySQL oder data.json laden, bevor die Module starten

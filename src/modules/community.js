@@ -18,8 +18,7 @@ const {
   SlashCommandBuilder, PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, ButtonStyle, Events
 } = require("discord.js");
 
-module.exports = ctx => {
-  const { client, config, store, util } = ctx;
+module.exports = ({ client, config, store, util }) => {
   const ranks = require("../ranks")(config);
   const polls = store.get("polls", {});         // messageId → { question, options:[], votes:{userId:index}, end, channel, ended }
 
@@ -125,7 +124,7 @@ module.exports = ctx => {
     const text = custom ? custom.replace(/\\n/g, "\n") : `Willkommen auf **${config.brand.name}**! Damit sich hier alle wohlfühlen, gelten diese Regeln:\n\n`
       + rules.map((r, n) => `**${n + 1}.** ${r}`).join("\n\n");
     return {
-      embeds: [util.embed("📜 Regeln", text.slice(0, 3900) + "\n\n> Klicke auf **Regeln akzeptieren**, um alle Kanäle freizuschalten.").setTimestamp(null)],
+      embeds: [util.embed("📜 Regeln", text.slice(0, 3900) + "\n\n> Klicke auf **Regeln akzeptieren** und sag kurz, wer du bist. Danach schaltet dich ein Admin frei.").setTimestamp(null)],
       components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("rules:accept").setLabel("Regeln akzeptieren").setEmoji("✅").setStyle(ButtonStyle.Success))]
     };
   }
@@ -155,15 +154,6 @@ module.exports = ctx => {
     }
 
     if (i.isButton()) {
-      if (i.customId === "rules:accept") {
-        const role = config.roles.member;
-        if (!role || !/^\d+$/.test(role)) return i.reply({ content: "Die Rolle 🎓 Student fehlt – ein Admin muss `/setup` ausführen.", flags: 64 });
-        if (i.member.roles.cache.has(role)) return i.reply({ content: "Du hast die Regeln bereits akzeptiert. ✅", flags: 64 });
-        const remind = ctx.modules.selfroles.notify("Klausuren"); // Klausur-Erinnerungen sind anfangs an, abwählbar im Rollen-Kanal
-        const ok = await i.member.roles.add(remind && i.guild.roles.cache.has(remind) ? [role, remind] : [role], "Regeln akzeptiert").then(() => true, () => false);
-        return i.reply({ content: ok ? `✅ Danke! Jetzt sind alle Kanäle offen.${config.channels.selfRoles ? ` Studiengang und Semester wählst du in <#${config.channels.selfRoles}>.` : ""}`
-          : "❌ Ich konnte dir die Rolle nicht geben – bitte melde dich beim Team.", flags: 64 });
-      }
       if (i.customId.startsWith("poll:")) {
         const p = polls[i.message.id];
         if (!p || p.ended) return i.reply({ content: "Diese Umfrage ist beendet.", flags: 64 });
@@ -192,7 +182,7 @@ module.exports = ctx => {
         const ch = await util.channel(client, config.channels.welcome);
         if (!ch) return;
         const e = util.embed(`Willkommen, ${member.user.globalName || member.user.username}! 👋`,
-          `Schön, dass du da bist!\n\n📜 Lies die Regeln${config.channels.rules ? ` in <#${config.channels.rules}>` : ""} und klicke auf **Regeln akzeptieren** – dann sind alle Kanäle offen.`)
+          `Schön, dass du da bist!\n\n📜 Lies die Regeln${config.channels.rules ? ` in <#${config.channels.rules}>` : ""} und klicke auf **Regeln akzeptieren**. Danach schaltet dich ein Admin frei.`)
           .setThumbnail(member.user.displayAvatarURL({ size: 128 }))
           .setFooter({ text: `Mitglied #${member.guild.memberCount}` });
         // Willkommens-Bild (abschaltbar: "welcome": { "image": false })

@@ -71,6 +71,7 @@ module.exports = ({ client, config, store, util }) => {
         case "entsperren": await setOpen(ch, true); return done("🔓 Wieder offen.");
         case "einladen":
           if (!target) return done("Mitglied nicht gefunden.");
+          if (!target.roles.cache.has(config.roles.member) && !await ranks.atLeast(target, "mod")) return done("❌ Diese Person ist noch nicht freigeschaltet.");
           await ch.permissionOverwrites.edit(target.id, { ViewChannel: true, Connect: true });
           return done(`✅ ${target} darf jetzt rein.`);
         case "rauswerfen":
@@ -81,6 +82,7 @@ module.exports = ({ client, config, store, util }) => {
           return done(`👋 ${target} ist raus und gesperrt.`);
         case "uebergeben":
           if (!target || target.user.bot) return done("Mitglied nicht gefunden.");
+          if (!target.roles.cache.has(config.roles.member) && !await ranks.atLeast(target, "mod")) return done("❌ Diese Person ist noch nicht freigeschaltet.");
           await ch.permissionOverwrites.delete(owner).catch(() => {});
           await ch.permissionOverwrites.edit(target.id, { ViewChannel: true, Connect: true, Speak: true, ManageChannels: true, MoveMembers: true, MuteMembers: true });
           rooms[ch.id] = target.id; save();

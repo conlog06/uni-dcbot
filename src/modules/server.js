@@ -257,6 +257,7 @@ module.exports = ctx => {
       await i.editReply({ embeds: [util.embed("✅ Server ist eingerichtet", [...log, "",
         "**Jetzt noch du:**",
         "• Dem Team die Rollen 🛡️ Admin und ⚔️ Moderator geben",
+        "• Neue Leute bestätigen: Anfragen kommen in **🛂・anfragen**, nur Owner und Admins können freischalten",
         "• Fächer prüfen: `/fach hinzufuegen` und `/fach archivieren`",
         "• Klausurtermine eintragen: `/klausur import` mit Foto vom Prüfungsplan",
         "• Alte Standard-Kanäle löschen, falls du sie nicht brauchst"].join("\n"))], components: [] }).catch(() => {});
