@@ -2,7 +2,7 @@
 // Gesteuert wird er über das Panel im Chat des Raums (Knöpfe) oder mit /voice.
 "use strict";
 const { SlashCommandBuilder, PermissionFlagsBits: P, ChannelType, Events, ActionRowBuilder, ButtonBuilder, ButtonStyle,
-  StringSelectMenuBuilder, UserSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require("discord.js");
+  StringSelectMenuBuilder, UserSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, OverwriteType } = require("discord.js");
 
 const LIMITS = [0, 2, 3, 4, 5, 6, 8, 10, 15, 20];
 
@@ -10,7 +10,7 @@ module.exports = ctx => {
   const { client, config, store, util, errors } = ctx;
   const ranks = require("../ranks")(config);
   const rooms = store.get("tempVoice", {});     // Kanal → Besitzer
-  const state = store.get("tempVoiceState", {}); // Kanal → { panel, locked, hidden, limit }
+  const state = store.get("tempVoiceState", {}); // Kanal → { panel, locked, hidden, limit, keep }
   const renames = new Map(); // Kanal → Zeitpunkte (Discord erlaubt 2 Umbenennungen pro 10 Minuten)
   const save = () => { store.set("tempVoice", rooms); store.set("tempVoiceState", state); };
   const st = id => state[id] = state[id] || {};
@@ -58,23 +58,50 @@ module.exports = ctx => {
     if (old) await old.delete().catch(() => {});
   }
 
-  async function create(member, lobby) {
-    const ch = await member.guild.channels.create({
-      name: `📚 Lernraum ${member.displayName}`.slice(0, 90), type: ChannelType.GuildVoice, parent: lobby.parentId, bitrate: lobby.bitrate,
+  /** Sprachkanal mit den Rechten der Kategorie anlegen, gehört dann ownerId */
+  async function make(guild, parent, name, ownerId, extra = {}) {
+    const ch = await guild.channels.create({
+      name: `📚 ${name}`.slice(0, 90), type: ChannelType.GuildVoice, parent: parent?.id, ...extra,
       permissionOverwrites: [
-        ...lobby.parent ? lobby.parent.permissionOverwrites.cache.map(o => ({ id: o.id, type: o.type, allow: o.allow, deny: o.deny })) : [],
-        { id: member.id, allow: [P.ViewChannel, P.Connect, P.Speak, P.Stream, P.MoveMembers, P.MuteMembers, P.PrioritySpeaker] },
+        ...parent ? parent.permissionOverwrites.cache.map(o => ({ id: o.id, type: o.type, allow: o.allow, deny: o.deny })) : [],
+        { id: ownerId, type: OverwriteType.Member, allow: [P.ViewChannel, P.Connect, P.Speak, P.Stream, P.MoveMembers, P.MuteMembers, P.PrioritySpeaker] },
         // Bot steht schon in den Rechten der Kategorie
-        ...lobby.parent?.permissionOverwrites.cache.has(client.user.id) ? [] : [{ id: client.user.id, allow: [P.ViewChannel, P.Connect, P.SendMessages, P.ManageChannels, P.MoveMembers, P.ManageRoles] }]
-      ], reason: `Eigener Lernraum für ${member.user.tag}`
+        ...parent?.permissionOverwrites.cache.has(client.user.id) ? [] : [{ id: client.user.id, type: OverwriteType.Member, allow: [P.ViewChannel, P.Connect, P.SendMessages, P.ManageChannels, P.MoveMembers, P.ManageRoles] }]
+      ], reason: "Lernraum"
     }).catch(e => { errors.log("Lernraum erstellen", e); return null; });
+    if (ch) { rooms[ch.id] = ownerId; save(); }
+    return ch;
+  }
+
+  async function create(member, lobby) {
+    const ch = await make(member.guild, lobby.parent, `Lernraum ${member.displayName}`, member.id, { bitrate: lobby.bitrate });
     if (!ch) return;
-    rooms[ch.id] = member.id;
-    save();
     // Schon wieder weg? Dann Raum nicht leer stehen lassen
     if (!await member.voice.setChannel(ch).then(() => true, () => false)) { forget(ch.id); return void await ch.delete("Ersteller ist nicht mehr da").catch(() => {}); }
     await refresh(ch).catch(e => errors.log("Lernraum-Panel", e));
     return ch;
+  }
+
+  /** Raum für einen Lerntermin: bleibt bis keep stehen, auch wenn (noch) niemand drin ist */
+  async function openRoom(name, ownerId, keep) {
+    const guild = await client.guilds.fetch(config.guildId);
+    const ch = await make(guild, guild.channels.cache.get(config.channels.catVoice), name, ownerId);
+    if (!ch) return null;
+    st(ch.id).keep = keep; save();
+    await refresh(ch).catch(e => errors.log("Lernraum-Panel", e));
+    return ch;
+  }
+
+  const waiting = (id, now = Date.now()) => (state[id]?.keep || 0) > now;
+
+  /** Leere Räume löschen, deren Wartezeit vorbei ist */
+  async function sweep(now = Date.now()) {
+    for (const id of Object.keys(rooms)) {
+      if (waiting(id, now)) continue;
+      const ch = await client.channels.fetch(id).catch(e => e.code === 10003 ? null : undefined);
+      if (ch === undefined) continue; // Discord gerade nicht erreichbar
+      if (!ch || ch.members.size === 0) { forget(id); await ch?.delete("Lernraum leer").catch(() => {}); }
+    }
   }
 
   // ---------------------------------------------------------------- Aktionen (für Panel und /voice) → Text für die Antwort
@@ -194,11 +221,11 @@ module.exports = ctx => {
   }
 
   return {
-    commands, handle, create,
+    commands, handle, create, openRoom, sweep,
     events: {
       [Events.VoiceStateUpdate]: async (before, after) => {
         if (after.channelId && after.channelId === config.channels.tempVoiceCreate && before.channelId !== after.channelId && after.member && !after.member.user.bot) await create(after.member, after.channel);
-        if (before.channelId && rooms[before.channelId] && before.channel && before.channel.members.size === 0) {
+        if (before.channelId && rooms[before.channelId] && before.channel && before.channel.members.size === 0 && !waiting(before.channelId)) {
           const ch = before.channel;
           forget(ch.id);
           await ch.delete("Lernraum leer").catch(() => {});
@@ -206,11 +233,10 @@ module.exports = ctx => {
       },
       [Events.ChannelDelete]: ch => { if (rooms[ch.id]) forget(ch.id); }
     },
-    async ready() {
-      for (const id of Object.keys(rooms)) {
-        const ch = await client.channels.fetch(id).catch(() => null);
-        if (!ch || ch.members?.size === 0) { await ch?.delete("Lernraum leer").catch(() => {}); forget(id); }
-      }
+    ready() {
+      const run = () => sweep().catch(e => errors.log("Lernräume", e));
+      setInterval(run, 60e3);
+      return run();
     }
   };
 };

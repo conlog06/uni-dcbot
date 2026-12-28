@@ -259,6 +259,7 @@ module.exports = ctx => {
     try {
       const log = await run(guild, progress);
       await mod("access").repost();
+      await mod("meetings").repost(doomed);
       await progress("🗑️ Alte Kanäle löschen …");
       let gone = 0;
       const failed = [];

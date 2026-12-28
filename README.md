@@ -20,6 +20,9 @@ Neue sehen nur Regeln und Ankündigungen. „Regeln akzeptieren“ gibt sofort d
 ## Eigene Lernräume
 Wer **➕ Lernraum erstellen** betritt, bekommt einen eigenen Sprachkanal. Im Chat des Raums liegt ein Panel: Name, Plätze, sperren, verstecken, einladen, rauswerfen, übergeben, Lern-Timer. Alternativ `/voice`; `/voice panel` postet das Panel neu.
 
+## Lerntermine
+`/termine hinzufuegen` postet einen Termin mit **Teilnehmen**-Knopf, im Fach-Kanal oder im Uni-Chat. 5 Minuten vorher legt der Bot einen Lernraum an und erwähnt alle Teilnehmer. Bleibt der Raum leer, verschwindet er 30 Minuten nach Beginn.
+
 ## Anpassen
 - Klausurtermine: in Discord mit `/klausur`, Startwerte in `src/exams.js`
 - Rollen, Fächer und Channels: `src/layout.js`
@@ -28,7 +31,7 @@ Wer **➕ Lernraum erstellen** betritt, bekommt einen eigenen Sprachkanal. Im Ch
 ## Befehle
 | Wer | Befehle |
 |---|---|
-| 🎓 Student | `/klausur import` `/klausur eintragen` `/klausur entfernen` `/klausur liste` `/lernen start` `/lernen stopp` `/lernen stand` `/umfrage` `/voice` `/hilfe` `/userinfo` `/serverinfo` |
+| 🎓 Student | `/klausur import` `/klausur eintragen` `/klausur entfernen` `/klausur liste` `/termine hinzufuegen` `/termine liste` `/termine absagen` `/lernen start` `/lernen stopp` `/lernen stand` `/umfrage` `/voice` `/hilfe` `/userinfo` `/serverinfo` |
 | ⚔️ Moderator+ | `/timeout` `/timeout-ende` `/dwarn` `/dwarns` `/dwarn-entfernen` `/notiz` `/notizen` `/clear` `/kick` `/ban` `/unban` `/lockdown` |
 | 🛡️ Admin | `/setup` `/student freischalten` `/student entfernen` `/student offen` `/ankuendigung` `/backup` `/regelnpanel` |
 
