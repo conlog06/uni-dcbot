@@ -101,6 +101,19 @@ module.exports = ctx => {
     return true;
   }
 
+  /** Termine aus src/exams.js einmalig übernehmen */
+  function seed(list) {
+    const done = exams.seeded = exams.seeded || [];
+    for (const e of list) {
+      const key = `${e.name}|${e.date}`, at = parseDate(e.date, e.time);
+      if (done.includes(key) || at === null || daysUntil(at) < 0) continue;
+      addExam({ name: e.name, at, time: !!e.time, end: e.end, room: e.room, kind: e.kind || "klausur", by: null });
+      done.push(key);
+    }
+    save();
+  }
+  seed(require("../exams"));
+
   // ---- Import: erkannte Zeilen erst zeigen, dann übernehmen (Texterkennung kann sich verlesen)
   const pending = new Map(); // Vorschau-ID → { user, name, rows, picked:Set, at }
 
@@ -322,7 +335,7 @@ module.exports = ctx => {
   }
 
   return {
-    commands, handle, refresh, next, remind, tickTimers, parseDate, daysUntil,
+    commands, handle, refresh, next, seed, remind, tickTimers, parseDate, daysUntil,
     ready() {
       const safe = (name, fn) => () => fn().catch(e => errors.log(name, e));
       safe("Klausurplan", remind)();

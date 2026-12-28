@@ -1,7 +1,7 @@
 // /setup (nur Admins): legt Rollen, Kategorien, Kanäle und Rechte aus src/layout.js an, postet alle Panels,
 // schaltet die Community-Funktion ein und trägt sämtliche IDs selbst in config.json ein.
-// Gefahrlos wiederholbar: Vorhandenes wird wiederverwendet, Fehlendes ergänzt. Gelöscht wird nur mit
-// dem Knopf „Alles löschen & neu“ (nach Bestätigung): erst entstehen die neuen Kanäle, dann verschwinden alle alten.
+// Gefahrlos wiederholbar: Vorhandenes wird wiederverwendet, Fehlendes ergänzt. Leere Standard-Kanäle von Discord werden entfernt. Alles andere löscht nur
+// der Knopf „Alles löschen & neu“ (nach Bestätigung): erst entstehen die neuen Kanäle, dann verschwinden alle alten.
 "use strict";
 const {
   SlashCommandBuilder, PermissionFlagsBits: P, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle,
@@ -17,6 +17,9 @@ const NOWRITE = [P.SendMessages, P.CreatePublicThreads, P.CreatePrivateThreads];
 const TALK = [P.ViewChannel, P.ReadMessageHistory, P.SendMessages, P.Connect, P.Speak, P.Stream, P.UseVAD, P.UseSoundboard, P.UseEmbeddedActivities];
 const MODVOICE = [P.ViewChannel, P.Connect, P.Speak, P.MoveMembers, P.MuteMembers, P.DeafenMembers];
 const BOT = [...READ, ...WRITE, P.ManageMessages, P.ManageChannels, P.ManageRoles, P.Connect, P.Speak, P.MoveMembers];
+
+// Kanäle, die Discord bei einem neuen Server selbst anlegt (deutsch und englisch)
+const DEFAULTS = ["textkanäle", "text channels", "sprachkanäle", "voice channels", "allgemein", "general"];
 
 const at = (obj, key) => key.split(".").reduce((o, k) => o?.[k], obj);
 
@@ -226,6 +229,27 @@ module.exports = ctx => {
     log.push(`📌 ${ok} von ${list.length} Panels gepostet`);
   }
 
+  /** Standard-Kanäle von Discord löschen – außer jemand hat dort schon etwas geschrieben */
+  async function removeDefaults(guild, log) {
+    const mine = new Set();
+    const collect = v => { if (typeof v === "string") mine.add(v); else if (v && typeof v === "object") Object.values(v).forEach(collect); };
+    collect(config.channels);
+    const found = [...guild.channels.cache.values()].filter(c => !c.isThread() && !mine.has(c.id) && DEFAULTS.includes(c.name.toLowerCase()));
+    const gone = new Set(), kept = [];
+    for (const c of found.sort((a, b) => (a.type === ChannelType.GuildCategory) - (b.type === ChannelType.GuildCategory))) { // Kategorien zuletzt
+      if (c.type === ChannelType.GuildCategory) {
+        if (guild.channels.cache.some(x => x.parentId === c.id && !gone.has(x.id))) continue; // enthält noch andere Kanäle
+      } else {
+        const msgs = await c.messages.fetch({ limit: 100 }).catch(() => null);
+        if (!msgs || msgs.some(m => !m.author.bot && !m.system)) { kept.push(c); continue; }
+      }
+      await c.delete("/setup: Standard-Kanal").then(() => gone.add(c.id), () => kept.push(c));
+    }
+    if (gone.size) log.push(`🧹 ${gone.size} Standard-Kanäle von Discord gelöscht`);
+    if (kept.length) log.push(`ℹ️ Nicht gelöscht, weil dort schon geschrieben wurde oder Discord es ablehnt: ${kept.map(c => `${c}`).join(" ")}`);
+    return gone;
+  }
+
   async function run(guild, progress = async () => {}) {
     const log = [];
     await progress("🎭 Rollen …");
@@ -235,6 +259,7 @@ module.exports = ctx => {
     await communityMode(guild, log);
     await progress("📌 Panels …");
     await panels(guild, log);
+    if (!doomed.size) log.gone = await removeDefaults(guild, log); // beim Neuaufbau verschwinden sie ohnehin
     return log;
   }
 
@@ -270,7 +295,7 @@ module.exports = ctx => {
       return i.reply({ flags: 64, embeds: [util.embed("🧰 Server einrichten", [
         `Ich lege **${ROLES.length} Rollen**, **${LAYOUT.length} Kategorien** und **${n} Kanäle** an und poste alle Panels:`, "",
         ...LAYOUT.map(c => `**${c.name}**\n${c.channels.map(s => s.counter ? { members: "👥 Mitglieder", exam: "📅 Nächste Klausur" }[s.counter] : s.name).join(" · ")}`), "",
-        "> **⚡ Jetzt einrichten:** Vorhandenes bleibt, Fehlendes kommt dazu. Bei den Bot-Kanälen setze ich die Rechte neu.",
+        "> **⚡ Jetzt einrichten:** Vorhandenes bleibt, Fehlendes kommt dazu. Nur die leeren Standard-Kanäle von Discord lösche ich. Bei den Bot-Kanälen setze ich die Rechte neu.",
         "> **🗑️ Alles löschen & neu:** löscht **alle** bisherigen Kanäle samt Nachrichten und baut den Server neu auf. Rollen und Mitglieder bleiben.",
         "> `@everyone` verliert das Recht, alle zu pingen."].join("\n"))],
         components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("setup:run").setLabel("Jetzt einrichten").setEmoji("⚡").setStyle(ButtonStyle.Success),
@@ -300,10 +325,9 @@ module.exports = ctx => {
         "• Dem Team die Rollen 🛡️ Admin und ⚔️ Moderator geben",
         "• Neue Leute bestätigen: Anfragen kommen in **🛂・anfragen**, nur Owner und Admins können freischalten",
         "• Fächer prüfen: `/fach hinzufuegen` und `/fach archivieren`",
-        "• Klausurtermine eintragen: `/klausur import` mit Foto vom Prüfungsplan",
-        "• Alte Standard-Kanäle löschen, falls du sie nicht brauchst"].filter(l => !wipe || !l.startsWith("• Alte")).join("\n").slice(0, 4000))], components: [] };
-      // Beim Neuaufbau ist der Kanal mit der Antwort weg → Ergebnis in den Admin-Chat
-      if (wipe) await (await util.channel(client, config.channels.adminChat))?.send({ content: `${i.user}`, ...done }).catch(e => ctx.errors.log("/setup Ergebnis", e));
+        "• Klausurtermine eintragen: `/klausur import` mit Foto vom Prüfungsplan"].join("\n").slice(0, 4000))], components: [] };
+      // Der Kanal mit der Antwort kann inzwischen gelöscht sein → Ergebnis in den Admin-Chat
+      if (wipe || log.gone?.has(i.channelId)) await (await util.channel(client, config.channels.adminChat))?.send({ content: `${i.user}`, ...done }).catch(e => ctx.errors.log("/setup Ergebnis", e));
       else await i.editReply(done).catch(() => {});
     } catch (e) {
       ctx.errors.log("/setup", e);

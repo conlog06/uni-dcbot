@@ -39,6 +39,7 @@ function route(m, p, b) {
   if (p === "/users/@me") return { ...user(BOT, true), avatar: "abc" };
   if ((x = p.match(/^\/channels\/(\d+)\/messages(?:\/(\d+))?$/))) {
     if (m === "POST") { sent.push(b); const e = b.embeds || []; for (const k of e) assert((k.description || "").length <= 4096); const n = { id: id(), channel_id: x[1], author: user(BOT, true), content: "", embeds: e, components: b.components, attachments: [], mentions: [], mention_roles: [], timestamp: new Date().toISOString(), type: 0 }; messages.set(n.id, n); return n; }
+    if (!x[2]) return [...messages.values()].filter(k => k.channel_id === x[1]);
     const n = messages.get(x[2]); if (n && n.channel_id !== x[1]) return undefined; if (n && m === "PATCH") Object.assign(n, { embeds: b.embeds, components: b.components }); return n;
   }
   if ((x = p.match(/^\/channels\/(\d+)$/)) && m === "DELETE") {
@@ -67,6 +68,7 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   for (const f of ["src", "assets"]) fs.cpSync(path.join(root, f), path.join(dir, f), { recursive: true });
   fs.symlinkSync(path.join(root, "node_modules"), path.join(dir, "node_modules"), "junction");
   fs.copyFileSync(path.join(root, "config.example.json"), path.join(dir, "config.json"));
+  fs.writeFileSync(path.join(dir, "src", "exams.js"), "module.exports = [];"); // eigene Termine würden die Prüfungen unten stören
   const config = JSON.parse(fs.readFileSync(path.join(dir, "config.json"))); config.guildId = G;
 
   const client = new Client({ intents: [GatewayIntentBits.Guilds], partials: [Partials.Channel], rest: { api: `http://127.0.0.1:${srv.address().port}` } });
@@ -84,7 +86,21 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   const cmds = Object.values(ctx.modules).flatMap(m => m.commands || []).map(c => c.toJSON());
   assert.equal(new Set(cmds.map(c => c.name)).size, cmds.length, "doppelter Befehl");
 
+  // Neuer Server mit den Standard-Kanälen von Discord
+  const std = (name, type, parent_id = null) => { const c = { id: id(), guild_id: G, name, type, parent_id, position: channels.length, permission_overwrites: [] }; channels.push(c); return c; };
+  const say = (c, u) => { const m = { id: id(), channel_id: c.id, author: u, content: "Hallo", embeds: [], components: [], attachments: [], mentions: [], mention_roles: [], timestamp: new Date().toISOString(), type: 0 }; messages.set(m.id, m); return m.id; };
+  const drop = c => { channels.splice(channels.indexOf(c), 1); g.channels.cache.delete(c.id); };
+  const c1 = std("Textkanäle", 4), t1 = std("allgemein", 0, c1.id), c2 = std("Sprachkanäle", 4), v1 = std("Allgemein", 2, c2.id);
+  const m1 = say(t1, user(BOT, true));
   const log1 = await ctx.modules.server.run(g);
+  messages.delete(m1);
+  assert([c1, t1, c2, v1].every(c => log1.gone.has(c.id) && !channels.includes(c)), "Standard-Kanäle weg");
+  for (const c of [c1, t1, c2, v1]) g.channels.cache.delete(c.id);
+  // Schon benutzt → bleibt samt Kategorie, eigene Kanäle sowieso
+  const c3 = std("Text Channels", 4), t3 = std("general", 0, c3.id), own = std("meine-notizen", 0), m3 = say(t3, user(OWNER, false));
+  const log0 = await ctx.modules.server.run(g);
+  assert(log0.gone.size === 0 && [c3, t3, own].every(c => channels.includes(c)) && log0.some(l => l.includes(t3.id)));
+  messages.delete(m3); [c3, t3, own].forEach(drop);
   const count = [roles.length, channels.length, messages.size];
   const log2 = await ctx.modules.server.run(g);
   assert.deepEqual([roles.length, channels.length, messages.size], count, "zweiter Lauf darf nichts doppelt anlegen");
@@ -254,6 +270,13 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   assert(!locked());
   assert.match(await act(who.student, { commandName: "umfrage", opts: { frage: "Lerntreffen?", optionen: "Mo;Di" } }), /gestartet/);
   for (const c of ["hilfe", "serverinfo", "userinfo", "setup"]) await act(who.admin, { commandName: c });
+
+  // Vorgegebene Termine: einmalig, gelöschte kommen nicht wieder
+  const plan = require(path.join(root, "src", "exams.js"));
+  for (const e of plan) assert(uni.parseDate(e.date, e.time) && e.end > e.time, e.name);
+  const items = store.get("exams").items, had = Object.keys(items).length, extra = [{ name: "Seed", date: "04.01.2098", time: "11:30", end: "12:30", room: "C 331" }];
+  uni.seed(extra); uni.seed(extra); assert.equal(Object.keys(items).length, had + 1);
+  delete items[Object.keys(items).at(-1)]; uni.seed(extra); assert.equal(Object.keys(items).length, had);
 
   // ---- Alles löschen & neu
   const boss = who.admin, oldIds = channels.map(c => c.id), wipeForm = t => act(boss, { kind: "modal", customId: "setup:wipe", input: { confirm: t } });
