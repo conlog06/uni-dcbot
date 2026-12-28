@@ -1,5 +1,5 @@
-// Lerntermine über das Panel im Termin-Kanal oder /termine hinzufuegen|liste|absagen. Unter jedem Termin gibt es „Teilnehmen“.
-// Das Panel bleibt immer die unterste Nachricht im Kanal.
+// Lerntermine über das Panel (channels.meetingsPanel) oder /termine hinzufuegen|liste|absagen. Unter jedem Termin gibt es „Teilnehmen“.
+// Die Termine stehen in channels.meetings und verschwinden dort von selbst, sobald sie vorbei sind.
 // 5 Minuten vorher entsteht automatisch ein Lernraum und alle Teilnehmer werden erwähnt.
 "use strict";
 const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } = require("discord.js");
@@ -7,12 +7,13 @@ const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, Modal
 const MIN = 60e3, BEFORE = 5 * MIN;
 const WAIT = 30 * MIN; // so lange nach Beginn bleibt ein leerer Raum stehen
 const LATE = 15 * MIN; // war der Bot aus: bis dahin wird der Raum noch nachgeholt
+const GONE = 24 * 60 * MIN; // abgesagte Termine bleiben so lange sichtbar (höchstens bis zum Termin)
 const MAX_OPEN = 5;    // offene Termine pro Person
 
 module.exports = ctx => {
   const { client, config, store, util, errors } = ctx;
   const ranks = require("../ranks")(config);
-  const data = store.get("meetings", { next: 1, items: {} }); // panel: { channel, message }, items: Nr. → { topic, info, at, host, users, channel, message, status, room }
+  const data = store.get("meetings", { next: 1, items: {} }); // panel: { channel, message }, items: Nr. → { topic, info, at, host, users, channel, message, status, room, pings, cancelledAt }
   const save = () => store.set("meetings", data);
   const open = () => Object.entries(data.items).filter(([, t]) => t.status === "open").sort((a, b) => a[1].at - b[1].at);
   const unix = t => Math.floor(t.at / 1000);
@@ -30,12 +31,12 @@ module.exports = ctx => {
   ];
 
   function card(no, t) {
-    const state = { open: "", room: `\n🔊 **Der Lernraum ist offen:** <#${t.room}>`, done: "\n🏁 Vorbei", empty: "\nNiemand hat zugesagt, deshalb gab es keinen Raum.", cancelled: "\n❌ **Abgesagt**" }[t.status];
+    const state = { room: `\n🔊 **Der Lernraum ist offen:** <#${t.room}>`, cancelled: "\n❌ **Abgesagt**" }[t.status] || "";
     const e = util.embed(`📆 ${t.topic}`.slice(0, 250), [
       `🕒 <t:${unix(t)}:F> (<t:${unix(t)}:R>)`, t.info ? `📝 ${util.clean(t.info)}` : "", `👤 Von <@${t.host}>`, "",
       `**Dabei (${t.users.length}):** ${t.users.slice(0, 80).map(u => `<@${u}>`).join(" ") || "noch niemand"}`, state,
       t.status === "open" ? `\n> Der Lernraum öffnet sich 5 Minuten vorher von selbst. · Nr. ${no}` : ""].filter((x, n) => x || n === 3).join("\n"));
-    if (["done", "empty", "cancelled"].includes(t.status)) e.setColor(0x777777);
+    if (t.status === "cancelled") e.setColor(0x777777);
     return { embeds: [e], allowedMentions: { parse: [] }, components: t.status !== "open" ? [] : [new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(`termin:join:${no}`).setLabel("Teilnehmen / Austragen").setEmoji("🙋").setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId(`termin:cancel:${no}`).setLabel("Absagen").setStyle(ButtonStyle.Secondary))] };
@@ -54,8 +55,9 @@ module.exports = ctx => {
   async function tell(t, text, users = t.users) {
     if (!users.length) return;
     const ch = await util.channel(client, t.channel) || await home(), some = users.slice(0, 80);
-    if (ch) await ch.send({ content: `${text}\n${some.map(u => `<@${u}>`).join(" ")}`, allowedMentions: { users: some } });
-    await showPanel(true);
+    if (!ch) return;
+    const msg = await ch.send({ content: `${text}\n${some.map(u => `<@${u}>`).join(" ")}`, allowedMentions: { users: some } });
+    (t.pings = t.pings || []).push([ch.id, msg.id]); save(); // wird mit dem Termin gelöscht
   }
 
   // ---------------------------------------------------------------- Panel
@@ -68,21 +70,27 @@ module.exports = ctx => {
       new ButtonBuilder().setCustomId("termine:list").setLabel("Alle Termine").setEmoji("📋").setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId("termine:mine").setLabel("Meine Termine").setEmoji("🙋").setStyle(ButtonStyle.Secondary))] });
 
-  let queue = Promise.resolve();
-  /** Panel posten bzw. aktualisieren. toBottom: neu posten, wenn darunter etwas dazugekommen ist */
-  function showPanel(toBottom) {
-    queue = queue.then(async () => {
-      const ch = await util.channel(client, config.channels.meetings);
-      if (!ch) return;
-      const old = data.panel?.channel === ch.id ? await ch.messages.fetch(data.panel.message).catch(() => null) : null;
-      if (old && !toBottom) return void await old.edit(panel());
-      data.panel = { channel: ch.id, message: (await ch.send(panel())).id }; save();
-      if (old) await old.delete().catch(() => {});
-    }).catch(e => errors.log("Termin-Panel", e));
-    return queue;
+  /** Panel posten bzw. aktualisieren. Vor dem nächsten /setup gibt es seinen Kanal noch nicht */
+  async function showPanel() {
+    const ch = await util.channel(client, config.channels.meetingsPanel);
+    if (!ch) return;
+    const was = data.panel, from = was && await util.channel(client, was.channel), old = from && await from.messages.fetch(was.message).catch(() => null);
+    if (old && was.channel === ch.id) return void await old.edit(panel());
+    data.panel = { channel: ch.id, message: (await ch.send(panel())).id }; save();
+    if (old) await old.delete().catch(() => {}); // stand früher bei den Terminen
   }
 
   // ---------------------------------------------------------------- Zeitplan
+
+  /** Termin samt Erwähnungen aus dem Kanal löschen. Ist Discord gerade nicht erreichbar, klappt es beim nächsten Durchlauf */
+  async function remove(no, t) {
+    for (const [channel, id] of [[t.channel, t.message], ...t.pings || []]) {
+      const ch = await util.channel(client, channel);
+      const error = ch && await ch.messages.delete(id).then(() => null, e => e);
+      if (error && error.code !== 10008) return errors.log("Lerntermin löschen", error); // 10008 = schon weg
+    }
+    delete data.items[no]; save();
+  }
 
   let busy = false;
   async function tick(now = Date.now()) {
@@ -90,23 +98,18 @@ module.exports = ctx => {
     busy = true;
     try {
       for (const [no, t] of Object.entries(data.items)) {
-        if (t.status === "open" && now >= t.at - BEFORE) {
-          if (!t.users.length || now > t.at + LATE) t.status = t.users.length ? "done" : "empty";
-          else {
-            const owner = t.users.includes(t.host) ? t.host : t.users[0];
-            const room = await ctx.modules.tempvoice.openRoom(t.topic, owner, t.at + WAIT);
-            if (!room) continue; // Fehler steht im Log, nächster Versuch beim nächsten Durchlauf
-            t.status = "room"; t.room = room.id;
-            save();
-            await tell(t, `🔊 **${util.clean(t.topic)}** ${now < t.at ? `startet <t:${unix(t)}:R>` : "geht los"}! Euer Lernraum: ${room}`).catch(e => errors.log("Lerntermin", e));
-          }
-          save();
+        if (t.status === "open") {
+          if (now < t.at - BEFORE) continue;
+          if (!t.users.length || now > t.at + LATE) { await remove(no, t); continue; } // niemand dabei oder Bot war zu lange aus
+          const owner = t.users.includes(t.host) ? t.host : t.users[0];
+          const room = await ctx.modules.tempvoice.openRoom(t.topic, owner, t.at + WAIT);
+          if (!room) continue; // Fehler steht im Log, nächster Versuch beim nächsten Durchlauf
+          t.status = "room"; t.room = room.id; save();
+          await tell(t, `🔊 **${util.clean(t.topic)}** ${now < t.at ? `startet <t:${unix(t)}:R>` : "geht los"}! Euer Lernraum: ${room}`).catch(e => errors.log("Lerntermin", e));
           await refresh(no, t);
-        } else if (t.status === "room" && now > t.at + WAIT && !store.get("tempVoice", {})[t.room]) {
-          t.status = "done"; save(); // Raum ist wieder weg
-          await refresh(no, t);
-        }
-        if (t.status !== "open" && now - t.at > 7 * 86400e3) { delete data.items[no]; save(); }
+        } else if (t.status === "room") {
+          if (now > t.at + WAIT && !store.get("tempVoice", {})[t.room]) await remove(no, t); // Raum ist weg → vorbei
+        } else if (t.status !== "cancelled" || now >= Math.min(t.at, (t.cancelledAt || 0) + GONE)) await remove(no, t);
       }
     } finally { busy = false; }
   }
@@ -116,7 +119,7 @@ module.exports = ctx => {
   const mayCancel = async (i, t) => t.host === i.user.id || await ranks.atLeast(i.member, "mod");
 
   async function cancel(no, t, by) {
-    t.status = "cancelled"; save();
+    t.status = "cancelled"; t.cancelledAt = Date.now(); save();
     await refresh(no, t);
     await tell(t, `❌ **${util.clean(t.topic)}** (<t:${unix(t)}:f>) wurde abgesagt.`, t.users.filter(u => u !== by)).catch(e => errors.log("Lerntermin", e));
   }
@@ -157,7 +160,6 @@ module.exports = ctx => {
     const no = data.next++, t = { topic: topic, info: info?.trim() || null, at, host: i.user.id, users: [i.user.id], channel: ch.id, status: "open" };
     t.message = (await ch.send(card(no, t))).id;
     data.items[no] = t; save();
-    await showPanel(true);
     return done(`✅ Termin steht: <t:${unix(t)}:F> in ${ch}. Der Lernraum öffnet sich 5 Minuten vorher.`);
   }
 
@@ -209,16 +211,14 @@ module.exports = ctx => {
   async function repost() {
     const ch = await util.channel(client, config.channels.meetings);
     if (!ch) return;
-    let moved = false;
     for (const [no, t] of open()) {
       if (t.channel === ch.id) continue;
       const old = await util.channel(client, t.channel), msg = old && await old.messages.fetch(t.message).catch(() => null);
       t.message = (await ch.send(card(no, t))).id; t.channel = ch.id; save();
       if (msg) await msg.delete().catch(() => {});
-      moved = true;
     }
-    await showPanel(moved);
+    await showPanel();
   }
 
-  return { commands, handle, tick, when, repost, ready() { const run = () => tick().catch(e => errors.log("Lerntermine", e)); run(); setInterval(run, 15e3); showPanel(); } };
+  return { commands, handle, tick, when, repost, ready() { const run = () => tick().catch(e => errors.log("Lerntermine", e)); run(); setInterval(run, 15e3); showPanel().catch(e => errors.log("Termin-Panel", e)); } };
 };

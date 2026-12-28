@@ -76,7 +76,7 @@ module.exports = ({ client, config, util }) => {
     if (name === "hilfe") {
       return i.reply({ flags: 64, embeds: [util.embed(`🤖 ${config.brand.name}`, [
         "**📅 Klausuren** – `/klausur import` (Foto vom Plan) · `/klausur eintragen` · `/klausur liste`",
-        "**📆 Lerntermine** – Panel im Termin-Kanal oder `/termine hinzufuegen`",
+        "**📆 Lerntermine** – erstellen über das Panel oder mit `/termine hinzufuegen`",
         "**⏱️ Lernen** – `/lernen start` · `/lernen stopp` · `/lernen stand`",
         "**🔊 Eigener Lernraum** – „➕ Lernraum erstellen“ betreten und im Chat des Raums das Panel benutzen",
         "**🗳️ Abstimmen** – `/umfrage`",

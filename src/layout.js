@@ -32,7 +32,8 @@ const LAYOUT = [
   { key: "catUni", name: "🎓 UNI", access: "write", channels: [
     { key: "chat", name: "💬・uni-chat", topic: "Alles rund um Wirtschaftsinformatik" },
     { key: "exams", name: "📅・klausuren", access: "log", topic: "Eintragen: /klausur eintragen oder /klausur import" },
-    { key: "meetings", name: "📆・lerntermine", access: "log", topic: "Neuer Termin: unten auf „Termin erstellen“ klicken – 5 Minuten vorher öffnet sich der Lernraum" }
+    { key: "meetingsPanel", name: "➕・termin-erstellen", access: "log", topic: "Lerntermin anlegen: auf „Termin erstellen“ klicken" },
+    { key: "meetings", name: "📆・lerntermine", access: "log", topic: "Hier teilnehmen – 5 Minuten vorher öffnet sich der Lernraum" }
   ] },
   // Ein Kanal pro Fach für alles: Fragen, Unterlagen, Links
   { key: "catSubjects", name: "📚 FÄCHER", access: "write", channels: [
