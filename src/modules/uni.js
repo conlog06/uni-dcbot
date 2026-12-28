@@ -5,6 +5,7 @@ const { SlashCommandBuilder, PermissionFlagsBits: P, ActionRowBuilder, ButtonBui
   StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require("discord.js");
 
 const examscan = require("../examscan");
+const { MODULES } = require("../layout");
 
 const REMIND = [14, 7, 3, 1, 0]; // Tage vor der Klausur
 const DAY = 86400e3;
@@ -39,11 +40,6 @@ const KINDS = { klausur: "📝", testat: "💻", abgabe: "📤", termin: "📌" 
 module.exports = ctx => {
   const { client, config, store, util, stats, errors } = ctx;
   const ranks = require("../ranks")(config);
-  /** Erwähnt eine Benachrichtigungs-Rolle aus dem Rollen-Kanal */
-  const ping = name => {
-    const id = ctx.modules.selfroles.notify(name);
-    return id ? { content: `<@&${id}>`, allowedMentions: { roles: [id] } } : {};
-  };
   const exams = store.get("exams", { next: 1, items: {}, message: null }); // no → { name, at, time, end, room, course, by, sent:[] }
   const timers = store.get("studyTimers", {});  // Nachrichten-ID → { channel, host, users, focus, pause, rounds, round, phase, until }
   const learned = store.get("studyMinutes", {}); // userId → { total, week, minutes }
@@ -83,12 +79,6 @@ module.exports = ctx => {
       const d = daysUntil(e.at);
       return `${dot(d)} ${KINDS[e.kind] || KINDS.klausur} **${util.clean(e.name)}** – ${left(d)}\n${when(e)} · \`Nr. ${no}\``;
     }).join("\n\n").slice(0, 3700) : "Noch nichts eingetragen.") + "\n\n> Eintragen: `/klausur import` (Foto) oder `/klausur eintragen` · Erinnerung 14, 7, 3 und 1 Tag vorher und am Tag selbst")] };
-  }
-
-  /** Nächster Eintrag im Plan: { name, days } oder null */
-  function next() {
-    const e = Object.values(exams.items).filter(x => daysUntil(x.at) >= 0).sort((a, b) => a.at - b.at)[0];
-    return e ? { name: e.name, days: daysUntil(e.at) } : null;
   }
 
   const when = e => `<t:${Math.floor(e.at / 1000)}:${e.time ? "F" : "D"}>${e.end ? ` bis ${e.end} Uhr` : ""}${e.room ? ` · 📍 ${util.clean(e.room)}` : ""}${e.course ? ` · 🎓 ${util.clean(e.course)}` : ""}`;
@@ -201,7 +191,7 @@ module.exports = ctx => {
       if (d < -30) { delete exams.items[no]; save(); continue; }
       if (!ch || !REMIND.includes(d) || e.sent.includes(d)) continue;
       if (d === 0 && now > e.at && e.time) continue;
-      await ch.send({ ...ping("Klausuren"), embeds: [util.embed(
+      await ch.send({ content: `<@&${config.roles.member}>`, allowedMentions: { roles: [config.roles.member] }, embeds: [util.embed(
         d === 0 ? `🍀 Heute: ${e.name}` : `⏰ ${e.name} ${d === 1 ? "ist morgen" : `in ${d} Tagen`}`,
         `${when(e)}\n${d === 0 ? (e.kind === "termin" ? "Nicht vergessen!" : "Viel Erfolg euch allen!") : "Zusammen lernen? `/lernen start`"}`)] });
       e.sent.push(d); save();
@@ -257,6 +247,11 @@ module.exports = ctx => {
   // ---------------------------------------------------------------- Befehle
 
   async function handle(i) {
+    if (i.isAutocomplete?.()) {
+      const typed = String(i.options.getFocused()).toLowerCase();
+      await i.respond(MODULES.filter(m => m.toLowerCase().includes(typed)).slice(0, 25).map(m => ({ name: m, value: m })));
+      return true;
+    }
     const reply = content => i.reply({ content, flags: 64, allowedMentions: { parse: [] } });
     if (i.isModalSubmit() && i.customId === "uni:text") {
       const p = pending.get(`text:${i.user.id}`);
@@ -320,22 +315,19 @@ module.exports = ctx => {
       await stop(...running);
       return reply("⏹️ Timer beendet.");
     }
-    const inUni = i.channel?.parentId && [config.channels.catLearn, config.channels.catVoice].includes(i.channel.parentId);
-    if (!inUni) return reply(`❌ Starte den Timer bitte in <#${config.channels.timer}>.`);
     if (running) return reply("Hier läuft schon ein Timer – klick dort auf **Mitmachen**.");
     const focus = i.options.getInteger("fokus") || 25, pause = i.options.getInteger("pause") || 5, rounds = i.options.getInteger("runden") || 4;
     // Wer mit im Sprachkanal sitzt, ist automatisch dabei
     const voice = i.member.voice?.channel;
     const users = [...new Set([i.user.id, ...(voice ? voice.members.filter(m => !m.user.bot && allowed(m)).map(m => m.id) : [])])];
     const t = { channel: i.channelId, host: i.user.id, users, focus, pause, rounds, round: 1, done: 0, phase: "focus", until: Date.now() + focus * 60e3 };
-    const view = timerView(t), call = ping("Lernrunden");
-    const msg = await i.channel.send(call.content ? { ...view, ...call } : view);
+    const msg = await i.channel.send(timerView(t));
     timers[msg.id] = t; save();
     return reply("✅ Timer läuft. Viel Erfolg!");
   }
 
   return {
-    commands, handle, refresh, next, seed, remind, tickTimers, parseDate, daysUntil,
+    commands, handle, refresh, seed, remind, tickTimers, parseDate, daysUntil,
     ready() {
       const safe = (name, fn) => () => fn().catch(e => errors.log(name, e));
       safe("Klausurplan", remind)();

@@ -1,10 +1,10 @@
-// Server-Log: Beitritte, Austritte, gelöschte und bearbeitete Nachrichten → channels.serverLog (nur Moderator+ sieht ihn)
+// Server-Log: Beitritte, Austritte, gelöschte und bearbeitete Nachrichten → channels.modLog (nur Moderator+ sieht ihn)
 "use strict";
 const { Events } = require("discord.js");
 
 module.exports = ({ client, config, util }) => {
   async function log(title, text, color, thumb) {
-    const ch = await util.channel(client, config.channels.serverLog);
+    const ch = await util.channel(client, config.channels.modLog);
     if (ch) await ch.send({ embeds: [util.embed(title, text.slice(0, 4000)).setColor(color).setThumbnail(thumb || null)], allowedMentions: { parse: [] } }).catch(() => {});
   }
   const ours = guild => guild?.id === config.guildId;

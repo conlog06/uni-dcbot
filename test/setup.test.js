@@ -22,6 +22,7 @@ function route(m, p, b) {
     for (const c of b) roles.find(r => r.id === c.id).position = c.position; return roles;
   }
   if ((x = p.match(/^\/guilds\/\d+\/roles\/(\d+)$/)) && m === "PATCH") return Object.assign(roles.find(r => r.id === x[1]), { permissions: b.permissions });
+  if ((x = p.match(/^\/guilds\/\d+\/roles\/(\d+)$/)) && m === "DELETE") { const n = roles.findIndex(r => r.id === x[1]); assert(n > 0 && !roles[n].managed); roles.splice(n, 1); return null; }
   if (p === `/guilds/${G}/channels`) {
     if (m === "GET") return channels;
     if (m === "PATCH") { for (const c of b) channels.find(k => k.id === c.id).position = c.position; return null; }
@@ -38,7 +39,7 @@ function route(m, p, b) {
   if ((x = p.match(/^\/guilds\/\d+\/members\/(\d+|@me)$/))) return m === "GET" ? member(x[1]) : (b.roles && members.set(x[1], b.roles), member(x[1]));
   if (p === "/users/@me") return { ...user(BOT, true), avatar: "abc" };
   if ((x = p.match(/^\/channels\/(\d+)\/messages(?:\/(\d+))?$/))) {
-    if (m === "POST") { sent.push(b); const e = b.embeds || []; for (const k of e) assert((k.description || "").length <= 4096); const n = { id: id(), channel_id: x[1], author: user(BOT, true), content: "", embeds: e, components: b.components, attachments: [], mentions: [], mention_roles: [], timestamp: new Date().toISOString(), type: 0 }; messages.set(n.id, n); return n; }
+    if (m === "POST") { sent.push(b); const e = b.embeds || []; for (const k of e) assert((k.description || "").length <= 4096); const n = { id: id(), channel_id: x[1], author: user(BOT, true), content: b.content || "", embeds: e, components: b.components, attachments: [], mentions: [], mention_roles: [], timestamp: new Date().toISOString(), type: 0 }; messages.set(n.id, n); return n; }
     if (!x[2]) return [...messages.values()].filter(k => k.channel_id === x[1]);
     const n = messages.get(x[2]); if (n && n.channel_id !== x[1]) return undefined; if (n && m === "PATCH") Object.assign(n, { embeds: b.embeds, components: b.components }); return n;
   }
@@ -57,7 +58,7 @@ function route(m, p, b) {
 const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push(c)); q.on("end", () => {
   const p = q.url.replace(/^\/v\d+/, "").split("?")[0]; let out, code = 200;
   calls[q.method + " " + p.replace(/\d{10,}/g, "x")] = (calls[q.method + " " + p.replace(/\d{10,}/g, "x")] || 0) + 1;
-  try { const raw = Buffer.concat(d).toString(); let b = {}; if (raw) b = JSON.parse(raw); out = route(q.method, p, b); if (out === undefined) { code = 404; out = { code: 10008, message: "Unknown" }; } }
+  try { const raw = Buffer.concat(d).toString(); let b = {}; if (raw) b = JSON.parse(raw.startsWith("--") ? raw.match(/name="payload_json"[\s\S]*?\r\n\r\n([\s\S]*?)\r\n--/)[1] : raw); out = route(q.method, p, b); if (out === undefined) { code = 404; out = { code: 10008, message: "Unknown" }; } }
   catch (e) { errors.push(`${q.method} ${p}: ${e.message}`); code = 400; out = { code: 50035, message: e.message }; }
   s.writeHead(out === null ? 204 : code, out === null ? {} : { "content-type": "application/json" }); s.end(out === null ? "" : JSON.stringify(out)); }); });
 
@@ -114,12 +115,11 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   const who = { neu: as(), student: as(R.member), mod: as(R.ranks.moderator), admin: as(R.ranks.admin) };
   const all = "neu student mod admin", in_ = "student mod admin";
   const expect = [ // Kanal, Recht, wer darf
-    ["rules", P.ViewChannel, all], ["rules", P.SendMessages, "admin"], ["news", P.SendMessages, "admin"], ["counters.exam", P.Connect, "admin"],
-    ["chat", P.ViewChannel, in_], ["chat", P.SendMessages, in_], ["guide", P.ViewChannel, in_], ["guide", P.SendMessages, "admin"],
-    ["selfRoles", P.ViewChannel, in_], ["exams", P.ViewChannel, in_], ["exams", P.SendMessages, "admin"], ["timer", P.SendMessages, in_],
-    ["questions", P.SendMessages, in_], ["files", P.AttachFiles, in_],
-    ["voice1", P.Speak, in_], ["silent", P.Connect, in_], ["silent", P.Speak, "admin"], ["afk", P.Speak, "admin"],
-    ["teamChat", P.ViewChannel, "mod admin"], ["approvals", P.ViewChannel, "admin"], ["modLog", P.ViewChannel, "mod admin"], ["modLog", P.SendMessages, "admin"], ["adminChat", P.ViewChannel, "admin"]
+    ["rules", P.ViewChannel, all], ["rules", P.SendMessages, "admin"], ["news", P.SendMessages, "admin"],
+    ["chat", P.ViewChannel, in_], ["chat", P.SendMessages, in_], ["exams", P.ViewChannel, in_], ["exams", P.SendMessages, "admin"],
+    ["subject.bwl", P.SendMessages, in_], ["subject.db", P.AttachFiles, in_], ["subject.prog", P.CreatePublicThreads, in_], ["subject.rewe", P.ViewChannel, in_],
+    ["voice1", P.Speak, in_], ["voice2", P.Connect, in_],
+    ["approvals", P.ViewChannel, "admin"], ["modLog", P.ViewChannel, "mod admin"], ["modLog", P.SendMessages, "admin"]
   ];
   for (const [ch, p, ok] of expect) {
     const list = Object.keys(who).filter(k => can(who[k], ch, p)).join(" ");
@@ -156,7 +156,7 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   assert.match(await act(who.mod, { commandName: "student", opts: { sub: "freischalten", mitglied: who.neu } }), /nur der Owner und Admins/);
   assert(!studentRole(who.neu));
   assert.match(await press(who.admin, `join:ok:${who.neu.id}`), /Freigeschaltet/);
-  assert(studentRole(who.neu) && members.get(who.neu.id).includes(ctx.modules.selfroles.notify("Klausuren")));
+  assert(studentRole(who.neu) && [...messages.values()].some(m => m.channel_id === C.chat && m.content.includes(who.neu.id)), "Begrüßung im Chat");
   assert.match(await press(who.admin, `join:ok:${who.neu.id}`), /schon erledigt/);
   // Ablehnen: keine Rolle, 24 Stunden Sperre · Owner (ohne Admin-Rolle) darf auch
   const random = as(); await send(random);
@@ -171,9 +171,9 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   const before = messages.size, neuerBot = g.members._add({ ...member(nb), user: user(nb, true) });
   await ctx.modules.community.events.guildMemberAdd(neuerBot);
   assert(members.get(nb).includes(R.bots) && messages.size === before);
-  assert(g.channels.cache.get(C.chat).permissionsFor(R.bots).has(P.ViewChannel) && !g.channels.cache.get(C.teamChat).permissionsFor(R.bots).has(P.ViewChannel));
+  assert(g.channels.cache.get(C.chat).permissionsFor(R.bots).has(P.ViewChannel) && !g.channels.cache.get(C.approvals).permissionsFor(R.bots).has(P.ViewChannel));
  // Klausurplan, Erinnerung, Timer
-  const uni = ctx.modules.uni, inTimer = { channelId: C.timer, channel: g.channels.cache.get(C.timer) }, gast = as();
+  const uni = ctx.modules.uni, inTimer = { channelId: C.chat, channel: g.channels.cache.get(C.chat) }, gast = as();
   assert.match(await act(gast, { commandName: "klausur", opts: { sub: "eintragen", name: "X", datum: "01.01.2099" } }), /nicht freigeschaltet/);
   const T0 = Date.UTC(2026, 11, 27, 14);
   assert.equal(uni.parseDate("21.01.", "09:30", T0), Date.UTC(2027, 0, 21, 8, 30));  // Winterzeit, nächstes Jahr
@@ -212,10 +212,8 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   const examDay = Date.UTC(2099, 0, 21, 8, 30), n0 = messages.size;
   await uni.remind(examDay - 7 * 86400e3); await uni.remind(examDay - 7 * 86400e3);
   assert.equal(messages.size, n0 + 1, "Erinnerung genau einmal"); assert.match(lastIn(C.chat).embeds[0].title, /in 7 Tagen/);
-  assert(sent.at(-1).content.includes(ctx.modules.selfroles.notify("Klausuren")), "Erinnerung pingt die Klausuren-Rolle");
-  assert.match(ctx.modules.counters.names.exam(g), /Datenbanken: \d+ Tage/);
+  assert(sent.at(-1).content.includes(R.member), "Erinnerung pingt die Studenten");
   assert.match(await act(as(R.member), { commandName: "klausur", opts: { sub: "entfernen", nummer: 1 } }), /nur, wer/);
-  assert.match(await act(who.student, { commandName: "lernen", opts: { sub: "start" } }), /Starte den Timer/);
   assert.match(await act(who.student, { commandName: "lernen", opts: { sub: "start", fokus: 25, pause: 5, runden: 2 }, ...inTimer }), /läuft/);
   let at = Date.now();
   for (const min of [25, 5, 25]) { at += min * 60e3 + 1000; await uni.tickTimers(at); }
@@ -223,36 +221,32 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   assert.equal(store.get("studyMinutes")[who.student.id].total, 50);
   assert.match(await act(who.student, { commandName: "lernen", opts: { sub: "stand" } }), /50 Min/);
   assert.equal(await act(who.admin, { kind: "auto", opts: { typed: "bwl" } }), "Grundlagen der BWL");
-  // Fragen: Nachricht wird zum Thread, Antworten und andere Kanäle nicht
-  const threads = () => calls["POST /channels/x/messages/x/threads"] || 0;
-  const { TextChannel } = require("discord.js"), qch = g.channels.cache.get(C.questions); assert(qch instanceof TextChannel);
-  const ask = async (channel, more = {}) => { const mid = id(); channels.push({ id: mid, type: 11, parent_id: channel.id });
-    const m = channel.messages._add({ id: mid, channel_id: channel.id, guild_id: G, author: who.student.user.toJSON ? user(who.student.id, false) : {}, content: "Wie geht die Andler-Formel?", type: 0, attachments: [], embeds: [], mentions: [], mention_roles: [], timestamp: new Date().toISOString(), ...more });
-    await ctx.modules.questions.events.messageCreate(m); channels.pop(); };
-  await ask(qch); assert.equal(threads(), 1); assert.match(sent.at(-1).content, /Gelöst/);
-  await ask(qch, { message_reference: { channel_id: qch.id, message_id: id() } }); await ask(g.channels.cache.get(C.chat)); assert.equal(threads(), 1);
-  let closed = null; const th = { name: "Andler", setName: async n => { th.name = n; }, setArchived: async () => { closed = true; } };
-  const solve = m => act(m, { kind: "button", customId: `frage:${who.student.id}`, channel: th });
-  assert.match(await solve(who.neu), /nur, wer gefragt/); assert(!closed);
-  assert.match(await solve(who.student), /Gelöst/); assert(closed && th.name === "✅ Andler");
   // Schutz: Mod kann keinen Admin stummschalten, Student darf gar nichts
   assert.match(await act(who.mod, { commandName: "timeout", opts: { mitglied: who.admin, dauer: "10m", grund: "x" } }), /über dir/);
   assert.match(await act(who.student, { commandName: "ban", opts: { mitglied: who.mod, grund: "x" } }), /fehlt/);
   assert.match(await act(who.student, { commandName: "dwarn", opts: { mitglied: who.mod, grund: "x" } }), /Moderator/);
   assert.match(await act(who.mod, { commandName: "timeout", opts: { mitglied: who.student, dauer: "10m", grund: "x" } }), /stummgeschaltet/);
   assert.match(await act(who.mod, { commandName: "dwarn", opts: { mitglied: who.student, grund: "x" } }), /verwarnt/);
-  // Eigener Sprachkanal: „sperren“ muss normale Mitglieder wirklich aussperren
-  store.get("tempVoice", {})[C.voice1] = who.student.id;
-  const talk = g.channels.cache.get(C.voice1);
-  Object.defineProperty(who.student, "voice", { value: { channel: talk } });
-  const locked = () => !channels.find(c => c.id === C.voice1).permission_overwrites.some(o => o.id === R.member && BigInt(o.allow) & P.Connect);
-  assert(!locked());
-  await act(who.student, { commandName: "voice", opts: { sub: "sperren" } });
-  assert(locked());
-  await act(who.student, { commandName: "voice", opts: { sub: "entsperren" } });
-  assert(!locked());
   assert.match(await act(who.student, { commandName: "umfrage", opts: { frage: "Lerntreffen?", optionen: "Mo;Di" } }), /gestartet/);
   for (const c of ["hilfe", "serverinfo", "userinfo", "setup"]) await act(who.admin, { commandName: c });
+
+  // Umstieg von einer früheren Version: leere alte Bot-Kanäle weg, benutzte bleiben, verschobene ziehen um
+  const oc = std("🎓 CAMPUS", 4), o1 = std("🍕・mensa-und-campus", 0, oc.id), o2 = std("📎・unterlagen", 0, oc.id), oa = std("👑・admin-chat", 0, oc.id);
+  const m4 = say(o2, user(OWNER, false)), chatCh = channels.find(c => c.id === C.chat), uniCat = chatCh.parent_id;
+  Object.assign(C, { catCampus: oc.id, campus: o1.id, files: o2.id, adminChat: oa.id }); chatCh.parent_id = oc.id; g.channels.cache.get(C.chat)._patch(chatCh);
+  guild.public_updates_channel_id = oa.id; g._patch({ ...guild, roles: undefined });
+  const logU = await ctx.modules.server.run(g);
+  assert(!channels.includes(o1) && !channels.includes(oa) && channels.includes(o2) && channels.includes(oc), "nur leere alte Kanäle weg");
+  assert(chatCh.parent_id === uniCat && C.campus === undefined && C.files === o2.id && logU.some(l => l.includes(o2.id)));
+  for (const c of [o1, oa]) g.channels.cache.delete(c.id);
+  messages.delete(m4); [oc, o2].forEach(drop); delete C.files; delete C.catCampus;
+
+  // Rollen: normales /setup löscht nur alte Bot-Rollen, der Neuaufbau alle alten
+  const mk = name => { const r = { ...roles[1], id: id(), managed: false, permissions: "0", position: 1, name }; roles.push(r); return r; };
+  const botOld = mk("1️⃣ 1. Semester"), mine = mk("Meine Rolle"), foreign = Object.assign(mk("Musikbot"), { managed: true });
+  store.set("selfRoles", { "📆 Semester|1. Semester": botOld.id });
+  await ctx.modules.server.run(g);
+  assert(!roles.includes(botOld) && roles.includes(mine) && roles.includes(foreign));
 
   // Vorgegebene Termine: einmalig, gelöschte kommen nicht wieder
   const plan = require(path.join(root, "src", "exams.js"));
@@ -270,12 +264,13 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   assert.deepEqual(channels.map(c => c.id), oldIds, "ohne Bestätigung bleibt alles");
   await wipeForm("löschen");
   assert(!channels.some(c => oldIds.includes(c.id)), "alle alten Kanäle weg");
+  assert(!roles.includes(mine) && roles.includes(foreign) && require(dir + "/src/layout").ROLES.every(r => roles.some(x => x.name === r.name)), "nur alte Rollen weg");
   const now = c => channels.some(k => k.id === c);
   assert.equal(channels.length, count[1]);
-  assert([C.rules, C.adminChat, C.exams, C.questions, C.counters.exam].every(now) && guild.rules_channel_id === C.rules);
-  assert.match(lastIn(C.adminChat).embeds[0].description, new RegExp(`${oldIds.length} alte`));
-  assert(!lastIn(C.adminChat).embeds[0].description.includes("⚠️"), lastIn(C.adminChat).embeds[0].description);
-  assert(lastIn(C.approvals).embeds[0].description.includes(waiting.id), "offene Anfrage ist mit umgezogen");
+  assert([C.rules, C.approvals, C.exams, C.subject.bwl].every(now) && guild.rules_channel_id === C.rules);
+  assert.match(lastIn(C.approvals).embeds[0].description, new RegExp(`${oldIds.length} alte`));
+  assert(!lastIn(C.approvals).embeds[0].description.includes("⚠️"), lastIn(C.approvals).embeds[0].description);
+  assert([...messages.values()].some(m => m.channel_id === C.approvals && m.embeds[0]?.description.includes(waiting.id)), "offene Anfrage ist mit umgezogen");
   assert.match(lastIn(C.exams).embeds[0].description, /Datenbanken/);
 
   // ---- Willkommens-Bild

@@ -17,7 +17,7 @@ module.exports = ({ client, config, store, util }) => {
         .addChoices({ name: "an", value: "on" }, { name: "aus", value: "off" }))
   ];
 
-  const logChannel = () => util.channel(client, config.channels.modLog || config.channels.staffAlerts);
+  const logChannel = () => util.channel(client, config.channels.modLog);
 
   async function setLock(guild, on, why) {
     if (on && lock) return;

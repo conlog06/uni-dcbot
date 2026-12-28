@@ -1,6 +1,7 @@
 // /setup (nur Admins): legt Rollen, Kategorien, Kanäle und Rechte aus src/layout.js an, postet alle Panels,
 // schaltet die Community-Funktion ein und trägt sämtliche IDs selbst in config.json ein.
-// Gefahrlos wiederholbar: Vorhandenes wird wiederverwendet, Fehlendes ergänzt. Leere Standard-Kanäle von Discord werden entfernt. Alles andere löscht nur
+// Gefahrlos wiederholbar: Vorhandenes wird wiederverwendet, Fehlendes ergänzt. Leere Standard-Kanäle von Discord
+// und leere Bot-Kanäle aus früheren Versionen werden entfernt. Alles andere löscht nur
 // der Knopf „Alles löschen & neu“ (nach Bestätigung): erst entstehen die neuen Kanäle, dann verschwinden alle alten.
 "use strict";
 const {
@@ -51,22 +52,13 @@ module.exports = ctx => {
     add(client.user.id, BOT);
     const hidden = () => add(everyone, [], [P.ViewChannel, P.Connect]);
     switch (access) {
-      case "stats": add(everyone, [P.ViewChannel], [P.Connect, P.SendMessages]); break;
       case "public": add(everyone, READ, NOWRITE); break;
-      case "read":
-        hidden(); add([member, config.roles.bots, ...t.mod], [...READ, P.SendMessagesInThreads, P.UseApplicationCommands], NOWRITE);
-        add(t.mod, [...WRITE, P.ManageMessages, P.MentionEveryone]); break;
       case "write":
         hidden(); add([member, config.roles.bots, ...t.mod], [...READ, ...WRITE]); add(t.mod, [P.ManageMessages]); break;
       case "voice":
         hidden(); add([member, config.roles.bots, ...t.mod], TALK); add(t.mod, MODVOICE); break;
-      case "listen":
-        hidden(); add([member, config.roles.bots, ...t.mod], [P.ViewChannel, P.Connect], [P.Speak, P.Stream, P.SendMessages]); break;
-      case "silent":
-        hidden(); add([member, ...t.mod], [P.ViewChannel, P.ReadMessageHistory, P.SendMessages, P.Connect, P.Stream], [P.Speak]); break;
       case "log":
         hidden(); add([member, config.roles.bots, ...t.mod], [...READ, P.UseApplicationCommands], NOWRITE); break;
-      case "mod": hidden(); add(t.mod, voice ? TALK : [...READ, ...WRITE]); break;
       case "modlog": hidden(); add(t.mod, READ, NOWRITE); break;
       case "admin": hidden(); add(t.admin, voice ? TALK : [...READ, ...WRITE]); break;
       default: throw new Error(`Unbekannte Zugriffsart „${access}“ in src/layout.js`);
@@ -114,14 +106,15 @@ module.exports = ctx => {
   }
 
   async function ensureChannel(guild, spec, access, parent, t, stats) {
-    const type = spec.category ? ChannelType.GuildCategory : spec.voice || spec.counter ? ChannelType.GuildVoice : ChannelType.GuildText;
-    const name = spec.counter ? mod("counters").names[spec.counter](guild) : spec.name;
+    const type = spec.category ? ChannelType.GuildCategory : spec.voice ? ChannelType.GuildVoice : ChannelType.GuildText;
+    const name = spec.name;
     const same = c => !doomed.has(c.id) && (c.type === type || (type === ChannelType.GuildText && c.type === ChannelType.GuildAnnouncement));
     const saved = at(config.channels, spec.key);
     let ch = guild.channels.cache.get(saved);
     if (!ch || !same(ch)) ch = guild.channels.cache.find(c => same(c) && c.name === name);
     const permissionOverwrites = overwrites(guild, access, type === ChannelType.GuildVoice, t);
     if (ch) {
+      if (parent && ch.parentId !== parent.id) await ch.setParent(parent.id, { lockPermissions: false, reason: "/setup" }); // Aufbau hat sich geändert
       await ch.permissionOverwrites.set(permissionOverwrites, "/setup");
       stats.kept++;
     } else {
@@ -152,17 +145,17 @@ module.exports = ctx => {
     if (!guild.icon) await guild.setIcon(LOGO, "/setup").then(() => log.push("🖼️ Server-Icon gesetzt"), () => log.push("⚠️ Server-Icon bitte selbst hochladen (assets/logo.png)."));
     if (!client.user.avatar) await client.user.setAvatar(LOGO).then(() => log.push("🖼️ Bot-Profilbild gesetzt"), () => {});
     const ch = config.channels;
-    await guild.edit({ afkChannel: ch.afk, afkTimeout: 300, systemChannel: ch.chat,
+    await guild.edit({ systemChannel: ch.chat,
       systemChannelFlags: [GuildSystemChannelFlags.SuppressJoinNotifications, GuildSystemChannelFlags.SuppressGuildReminderNotifications],
-      reason: "/setup" }).catch(e => log.push(`⚠️ AFK-/System-Kanal: ${e.message}`));
-    if (doomed.size && guild.features.includes(GuildFeature.Community)) {
+      reason: "/setup" }).catch(e => log.push(`⚠️ System-Kanal: ${e.message}`));
+    if (guild.features.includes(GuildFeature.Community)) {
       // Discord lässt den Regel- und Update-Kanal erst löschen, wenn neue eingetragen sind
-      await guild.edit({ rulesChannel: ch.rules, publicUpdatesChannel: ch.adminChat, reason: "/setup" }).catch(e => log.push(`⚠️ Regel-Kanal: ${e.message}`));
+      if (guild.rulesChannelId !== ch.rules || guild.publicUpdatesChannelId !== ch.approvals) await guild.edit({ rulesChannel: ch.rules, publicUpdatesChannel: ch.approvals, reason: "/setup" }).catch(e => log.push(`⚠️ Regel-Kanal: ${e.message}`));
     }
     if (!guild.features.includes(GuildFeature.Community)) {
       try {
         await guild.edit({
-          features: [...guild.features, GuildFeature.Community], rulesChannel: ch.rules, publicUpdatesChannel: ch.adminChat,
+          features: [...guild.features, GuildFeature.Community], rulesChannel: ch.rules, publicUpdatesChannel: ch.approvals,
           verificationLevel: Math.max(guild.verificationLevel, GuildVerificationLevel.Low),
           explicitContentFilter: GuildExplicitContentFilter.AllMembers,
           defaultMessageNotifications: GuildDefaultMessageNotifications.OnlyMentions, preferredLocale: "de", reason: "/setup"
@@ -193,20 +186,8 @@ module.exports = ctx => {
     return msg;
   }
 
-  function guide() {
-    const ch = config.channels, link = id => `<#${id}>`;
-    return { embeds: [util.embed("🧭 So geht's", [
-      `**❓ Fragen** – ${link(ch.questions)}\nSchreib Modul und Frage rein, der Bot macht einen Thread daraus. Ist alles klar, klick auf **Gelöst**.`, "",
-      `**📅 Klausuren** – ${link(ch.exams)}\n\`/klausur import\` liest ein Foto vom Prüfungsplan ein, \`/klausur eintragen\` geht von Hand. Erinnerung 14, 7, 3 und 1 Tag vorher und am Tag selbst.`, "",
-      `**⏱️ Zusammen lernen** – ${link(ch.timer)}\n\`/lernen start\` startet 4 × 25 Minuten mit Pausen, \`/lernen stand\` zeigt die Rangliste der Woche.`, "",
-      `**🔊 Eigener Lernraum** – ${link(ch.tempVoiceCreate)} betreten, dann mit \`/voice\` steuern.`, "",
-      `**🗳️ Abstimmen** – \`/umfrage\`, am besten in ${link(ch.polls)}`, "",
-      `**🎭 Rollen** – Semester und Benachrichtigungen in ${link(ch.selfRoles)}`].join("\n"))] };
-  }
-
   async function panels(guild, log) {
-    await mod("selfroles").ensureRoles(guild);
-    const list = [["rules", mod("community").rulesPanel()], ["guide", guide()], ["selfRoles", mod("selfroles").panel()]];
+    const list = [["rules", mod("community").rulesPanel()]];
     let ok = 0;
     for (const [key, payload] of list) {
       try { await panel(key, payload); ok++; } catch (e) { log.push(`⚠️ Panel „${key}“: ${e.message}`); }
@@ -215,12 +196,14 @@ module.exports = ctx => {
     log.push(`📌 ${ok} von ${list.length} Panels gepostet`);
   }
 
-  /** Standard-Kanäle von Discord löschen – außer jemand hat dort schon etwas geschrieben */
-  async function removeDefaults(guild, log) {
-    const mine = new Set();
-    const collect = v => { if (typeof v === "string") mine.add(v); else if (v && typeof v === "object") Object.values(v).forEach(collect); };
-    collect(config.channels);
-    const found = [...guild.channels.cache.values()].filter(c => !c.isThread() && !mine.has(c.id) && DEFAULTS.includes(c.name.toLowerCase()));
+  /** Standard-Kanäle von Discord und frühere Bot-Kanäle, die nicht mehr im Aufbau sind, löschen – außer jemand hat dort geschrieben */
+  async function cleanUp(guild, log) {
+    const saved = new Map(); // ID → Schlüssel in config.channels
+    const collect = (v, key) => { if (typeof v === "string") saved.set(v, key); else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) collect(x, key ? `${key}.${k}` : k); };
+    collect(config.channels, "");
+    const current = new Set(LAYOUT.flatMap(c => [c.key, ...c.channels.map(s => s.key)]));
+    const old = c => saved.has(c.id) ? !current.has(saved.get(c.id)) : DEFAULTS.includes(c.name.toLowerCase());
+    const found = [...guild.channels.cache.values()].filter(c => !c.isThread() && old(c));
     const gone = new Set(), kept = [];
     for (const c of found.sort((a, b) => (a.type === ChannelType.GuildCategory) - (b.type === ChannelType.GuildCategory))) { // Kategorien zuletzt
       if (c.type === ChannelType.GuildCategory) {
@@ -229,11 +212,27 @@ module.exports = ctx => {
         const msgs = await c.messages.fetch({ limit: 100 }).catch(() => null);
         if (!msgs || msgs.some(m => !m.author.bot && !m.system)) { kept.push(c); continue; }
       }
-      await c.delete("/setup: Standard-Kanal").then(() => gone.add(c.id), () => kept.push(c));
+      await c.delete("/setup: nicht mehr gebraucht").then(() => gone.add(c.id), () => kept.push(c));
     }
-    if (gone.size) log.push(`🧹 ${gone.size} Standard-Kanäle von Discord gelöscht`);
+    const forget = [...gone].filter(id => saved.has(id)).map(id => [`channels.${saved.get(id)}`, undefined]);
+    if (forget.length) ranks.save(forget);
+    if (gone.size) log.push(`🧹 ${gone.size} überflüssige Kanäle und Kategorien gelöscht`);
     if (kept.length) log.push(`ℹ️ Nicht gelöscht, weil dort schon geschrieben wurde oder Discord es ablehnt: ${kept.map(c => `${c}`).join(" ")}`);
     return gone;
+  }
+
+  /** Alte Rollen löschen: normalerweise nur die, die frühere Bot-Versionen angelegt haben, mit all = alle außer den aktuellen.
+   *  Rollen von anderen Bots (managed) kann und soll niemand löschen. */
+  async function cleanRoles(guild, log, all) {
+    await guild.roles.fetch();
+    const keep = new Set(ROLES.map(r => at(config.roles, r.key))), former = new Set(Object.values(store.get("selfRoles", {})));
+    const old = [...guild.roles.cache.values()].filter(r => r.id !== guild.id && !r.managed && !keep.has(r.id) && (all || former.has(r.id)));
+    const failed = [];
+    let gone = 0;
+    for (const r of old) await r.delete("/setup: alte Rolle").then(() => gone++, e => e.code === 10011 ? gone++ : failed.push(r.name)); // 10011 = schon weg
+    if (!failed.length) store.set("selfRoles", {});
+    if (gone) log.push(`🎭 ${gone} alte Rollen gelöscht`);
+    if (failed.length) log.push(`⚠️ Rollen nicht gelöscht (meine Rolle muss ganz oben stehen): ${failed.join(", ").slice(0, 500)}`);
   }
 
   async function run(guild, progress = async () => {}) {
@@ -245,7 +244,8 @@ module.exports = ctx => {
     await communityMode(guild, log);
     await progress("📌 Panels …");
     await panels(guild, log);
-    if (!doomed.size) log.gone = await removeDefaults(guild, log); // beim Neuaufbau verschwinden sie ohnehin
+    await cleanRoles(guild, log, doomed.size > 0);
+    if (!doomed.size) log.gone = await cleanUp(guild, log); // beim Neuaufbau verschwinden sie ohnehin
     return log;
   }
 
@@ -280,9 +280,9 @@ module.exports = ctx => {
       const n = LAYOUT.reduce((a, c) => a + c.channels.length, 0);
       return i.reply({ flags: 64, embeds: [util.embed("🧰 Server einrichten", [
         `Ich lege **${ROLES.length} Rollen**, **${LAYOUT.length} Kategorien** und **${n} Kanäle** an und poste alle Panels:`, "",
-        ...LAYOUT.map(c => `**${c.name}**\n${c.channels.map(s => s.counter ? { members: "👥 Mitglieder", exam: "📅 Nächste Klausur" }[s.counter] : s.name).join(" · ")}`), "",
-        "> **⚡ Jetzt einrichten:** Vorhandenes bleibt, Fehlendes kommt dazu. Nur die leeren Standard-Kanäle von Discord lösche ich. Bei den Bot-Kanälen setze ich die Rechte neu.",
-        "> **🗑️ Alles löschen & neu:** löscht **alle** bisherigen Kanäle samt Nachrichten und baut den Server neu auf. Rollen und Mitglieder bleiben.",
+        ...LAYOUT.map(c => `**${c.name}**\n${c.channels.map(s => s.name).join(" · ")}`), "",
+        "> **⚡ Jetzt einrichten:** Vorhandenes bleibt, Fehlendes kommt dazu. Leere Standard-Kanäle von Discord und leere alte Bot-Kanäle lösche ich, dazu alte Bot-Rollen. Bei den Bot-Kanälen setze ich die Rechte neu.",
+        "> **🗑️ Alles löschen & neu:** löscht **alle** bisherigen Kanäle samt Nachrichten und alle alten Rollen und baut den Server neu auf. Mitglieder bleiben, ebenso die Rollen aus diesem Aufbau und die von anderen Bots.",
         "> `@everyone` verliert das Recht, alle zu pingen."].join("\n"))],
         components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("setup:run").setLabel("Jetzt einrichten").setEmoji("⚡").setStyle(ButtonStyle.Success),
           new ButtonBuilder().setCustomId("setup:wipe").setLabel("Alles löschen & neu").setEmoji("🗑️").setStyle(ButtonStyle.Danger))] });
@@ -295,7 +295,7 @@ module.exports = ctx => {
     if (!me.permissions.has(P.Administrator)) return i.reply({ content: "❌ Ich brauche das Recht **Administrator** – lade mich mit dem Link aus der Konsole neu ein.", flags: 64 });
     if (i.isButton() && i.customId === "setup:wipe") {
       const n = i.guild.channels.cache.filter(c => !c.isThread()).size;
-      await i.showModal(new ModalBuilder().setCustomId("setup:wipe").setTitle(`${n} Kanäle endgültig löschen?`).addComponents(new ActionRowBuilder().addComponents(
+      await i.showModal(new ModalBuilder().setCustomId("setup:wipe").setTitle(`${n} Kanäle + alte Rollen löschen?`).addComponents(new ActionRowBuilder().addComponents(
         new TextInputBuilder().setCustomId("confirm").setLabel(`Zum Bestätigen ${CONFIRM} eintippen`).setPlaceholder("Alle Nachrichten sind danach weg")
           .setStyle(TextInputStyle.Short).setMaxLength(20).setRequired(true))));
       return true;
@@ -311,8 +311,8 @@ module.exports = ctx => {
         "• Dem Team die Rollen 🛡️ Admin und ⚔️ Moderator geben",
         "• Neue Leute bestätigen: Anfragen kommen in **🛂・anfragen**, nur Owner und Admins können freischalten",
         "• Klausurtermine eintragen: `/klausur import` mit Foto vom Prüfungsplan"].join("\n").slice(0, 4000))], components: [] };
-      // Der Kanal mit der Antwort kann inzwischen gelöscht sein → Ergebnis in den Admin-Chat
-      if (wipe || log.gone?.has(i.channelId)) await (await util.channel(client, config.channels.adminChat))?.send({ content: `${i.user}`, ...done }).catch(e => ctx.errors.log("/setup Ergebnis", e));
+      // Der Kanal mit der Antwort kann inzwischen gelöscht sein → Ergebnis zu den Anfragen
+      if (wipe || log.gone?.has(i.channelId)) await (await util.channel(client, config.channels.approvals))?.send({ content: `${i.user}`, ...done }).catch(e => ctx.errors.log("/setup Ergebnis", e));
       else await i.editReply(done).catch(() => {});
     } catch (e) {
       ctx.errors.log("/setup", e);

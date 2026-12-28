@@ -50,10 +50,9 @@ module.exports = ctx => {
 
   /** Rolle geben → true, wenn es geklappt hat */
   async function admit(member, by) {
-    const remind = ctx.modules.selfroles.notify("Klausuren"); // Klausur-Erinnerungen sind anfangs an, abwählbar im Rollen-Kanal
-    const add = remind && member.guild.roles.cache.has(remind) ? [config.roles.member, remind] : [config.roles.member];
-    if (!await member.roles.add(add, `Freigeschaltet von ${by.tag}`).then(() => true, () => false)) return false;
-    await member.send(`✅ Du bist auf **${member.guild.name}** freigeschaltet.${config.channels.selfRoles ? ` Dein Semester wählst du in <#${config.channels.selfRoles}>.` : ""}`).catch(() => {});
+    if (!await member.roles.add(config.roles.member, `Freigeschaltet von ${by.tag}`).then(() => true, () => false)) return false;
+    await member.send(`✅ Du bist auf **${member.guild.name}** freigeschaltet. Mit \`/hilfe\` siehst du, was der Bot kann.`).catch(() => {});
+    await ctx.modules.community.welcome(member).catch(e => ctx.errors.log("Willkommen", e));
     return true;
   }
 

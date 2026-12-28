@@ -28,14 +28,14 @@ const client = new Client({
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMembers,          // Willkommen, Rollen → im Developer-Portal "Server Members Intent" einschalten
     GatewayIntentBits.GuildMessages,
-    GatewayIntentBits.MessageContent,        // Auto-Mod, Fragen-Threads → "Message Content Intent" einschalten
-    GatewayIntentBits.GuildVoiceStates       // eigene Lernräume
+    GatewayIntentBits.MessageContent,        // Auto-Mod → "Message Content Intent" einschalten
+    GatewayIntentBits.GuildVoiceStates       // Lern-Timer: wer im Sprachkanal sitzt, macht mit
   ],
   partials: [Partials.Channel, Partials.GuildMember, Partials.Message, Partials.User]
 });
 
 // „access“ muss zuerst kommen: Es sperrt Befehle für alle, die noch nicht freigeschaltet sind
-const MODULES = ["access", "server", "moderation", "community", "questions", "selfroles", "tempvoice", "security", "warnings", "uni", "serverlog", "counters", "backup"];
+const MODULES = ["access", "server", "moderation", "community", "security", "warnings", "uni", "serverlog", "backup"];
 
 (async () => {
   await store.init(config); // MySQL oder data.json laden, bevor die Module starten

@@ -10,25 +10,24 @@ Nur für den Studiengang Wirtschaftsinformatik. Richtet den Discord mit einem Be
 4. **Einladen:** Der Bot schreibt den Einladungslink in die Konsole (mit Administrator-Recht).
 5. **`/setup`** in Discord ausführen und auf **⚡ Jetzt einrichten** klicken.
 
-`/setup` kann man beliebig oft wiederholen: Fehlendes wird ergänzt, leere Standard-Kanäle von Discord (`#allgemein` usw.) werden gelöscht, bei den Bot-Kanälen setzt es die Rechte neu.
+`/setup` kann man beliebig oft wiederholen: Fehlendes wird ergänzt, leere Standard-Kanäle von Discord (`#allgemein` usw.) und leere Bot-Kanäle aus früheren Versionen werden gelöscht, bei den Bot-Kanälen setzt es die Rechte neu.
 
-**🗑️ Alles löschen & neu** in `/setup` löscht alle bisherigen Kanäle samt Nachrichten und baut den Server neu auf. Vorher muss man `LÖSCHEN` eintippen. Rollen, Mitglieder und Klausurplan bleiben. Gesichert wird nur der Aufbau, nicht die Nachrichten.
+**🗑️ Alles löschen & neu** in `/setup` löscht alle bisherigen Kanäle samt Nachrichten und baut den Server neu auf. Vorher muss man `LÖSCHEN` eintippen. Auch alle alten Rollen verschwinden, außer denen aus dem Aufbau und denen anderer Bots. Mitglieder und Klausurplan bleiben. Gesichert wird nur der Aufbau, nicht die Nachrichten.
 
 ## Zugang
-Neue sehen nur den Start-Bereich. Ein Klick auf „Regeln akzeptieren“ schickt eine Anfrage nach **🛂・anfragen**. Freischalten können nur der Owner und Admins, per Knopf oder mit `/student freischalten`. Moderatoren können das nicht.
+Neue sehen nur Regeln und Ankündigungen. Ein Klick auf „Regeln akzeptieren“ schickt eine Anfrage nach **🛂・anfragen**. Freischalten können nur der Owner und Admins, per Knopf oder mit `/student freischalten`. Moderatoren können das nicht.
 
 ## Anpassen
 - Klausurtermine: in Discord mit `/klausur`, Startwerte in `src/exams.js`
-- Rollen und Channels: `src/layout.js`
-- Semester und Benachrichtigungen: oben in `src/modules/selfroles.js`
+- Rollen, Fächer und Channels: `src/layout.js`
 - Name, Farbe, Regeln, Auto-Mod: `config.json`
 
 ## Befehle
 | Wer | Befehle |
 |---|---|
-| 🎓 Student | `/klausur import` `/klausur eintragen` `/klausur entfernen` `/klausur liste` `/lernen start` `/lernen stopp` `/lernen stand` `/umfrage` `/voice` `/hilfe` `/userinfo` `/serverinfo` |
+| 🎓 Student | `/klausur import` `/klausur eintragen` `/klausur entfernen` `/klausur liste` `/lernen start` `/lernen stopp` `/lernen stand` `/umfrage` `/hilfe` `/userinfo` `/serverinfo` |
 | ⚔️ Moderator+ | `/timeout` `/timeout-ende` `/dwarn` `/dwarns` `/dwarn-entfernen` `/notiz` `/notizen` `/clear` `/kick` `/ban` `/unban` `/lockdown` |
-| 🛡️ Admin | `/setup` `/student freischalten` `/student entfernen` `/student offen` `/ankuendigung` `/backup` `/regelnpanel` `/rollen-panel` |
+| 🛡️ Admin | `/setup` `/student freischalten` `/student entfernen` `/student offen` `/ankuendigung` `/backup` `/regelnpanel` |
 
 `/klausur import` liest Termine aus einem Foto des Prüfungsplans. Die Texterkennung läuft im Bot selbst, das Bild geht an keinen Erkennungsdienst.
 

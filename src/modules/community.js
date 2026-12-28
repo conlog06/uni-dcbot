@@ -8,7 +8,7 @@ const DEFAULT_RULES = [
   "Ladet nur hoch, was ihr teilen dürft: eigene Zusammenfassungen ja, Skripte und Bücher nur mit Erlaubnis.",
   "Keine privaten Daten weitergeben – auch keine Noten, Matrikelnummern oder Zugangsdaten von anderen.",
   "Interna aus euren Betrieben bleiben im Betrieb.",
-  "Fragen gehören in den Fragen-Kanal, damit andere sie wiederfinden.",
+  "Schreibt Fragen und Unterlagen in den Kanal des Fachs, damit andere sie wiederfinden.",
   "Kein Spam, keine Werbung und keine unnötigen Pings.",
   "Vorlesungen und Gespräche nicht ohne Einverständnis aufnehmen.",
   "Prüfungstermine hier sind eine Hilfe. Verbindlich ist immer der offizielle Prüfungsplan.",
@@ -166,35 +166,26 @@ module.exports = ({ client, config, store, util }) => {
     return false;
   }
 
+  /** Begrüßung im Uni-Chat, sobald jemand freigeschaltet ist (Bild abschaltbar: "welcome": { "image": false }) */
+  async function welcome(member) {
+    if (!config.features.welcome) return;
+    const ch = await util.channel(client, config.channels.chat);
+    if (!ch) return;
+    const name = member.user.globalName || member.user.username;
+    const png = config.welcome?.image === false ? null : await require("../welcomecard").render({
+      name, avatarUrl: member.user.displayAvatarURL({ extension: "png", size: 256 }),
+      number: member.guild.memberCount, server: config.brand.name, color: config.brand.color || "#3B82F6"
+    }).catch(() => null);
+    await ch.send({ content: `👋 Willkommen, ${member}!`, allowedMentions: { users: [member.id] }, files: png ? [{ attachment: png, name: "willkommen.png" }] : [] });
+  }
+
   return {
-    commands, handle, rulesPanel,
+    commands, handle, rulesPanel, welcome,
     ready: () => setInterval(tick, 20e3),
     events: {
       [Events.GuildMemberAdd]: async member => {
-        if (member.guild.id !== config.guildId) return;
-        // Bots: Bot-Rolle statt Willkommensnachricht
-        if (member.user.bot) {
-          if (ranks.isId(config.roles.bots)) await member.roles.add(config.roles.bots, "Bot-Rolle");
-          return;
-        }
-        if (!config.features.welcome) return;
-        if (config.roles.autorole && /^\d+$/.test(config.roles.autorole)) await member.roles.add(config.roles.autorole).catch(() => {});
-        const ch = await util.channel(client, config.channels.welcome);
-        if (!ch) return;
-        const e = util.embed(`Willkommen, ${member.user.globalName || member.user.username}! 👋`,
-          `Schön, dass du da bist!\n\n📜 Lies die Regeln${config.channels.rules ? ` in <#${config.channels.rules}>` : ""} und klicke auf **Regeln akzeptieren**. Danach schaltet dich ein Admin frei.`)
-          .setThumbnail(member.user.displayAvatarURL({ size: 128 }))
-          .setFooter({ text: `Mitglied #${member.guild.memberCount}` });
-        // Willkommens-Bild (abschaltbar: "welcome": { "image": false })
-        let files = [];
-        if (config.welcome?.image !== false) {
-          const png = await require("../welcomecard").render({
-            name: member.user.globalName || member.user.username, avatarUrl: member.user.displayAvatarURL({ extension: "png", size: 256 }),
-            number: member.guild.memberCount, server: config.brand.name, color: config.brand.color || "#3B82F6"
-          }).catch(() => null);
-          if (png) { files = [{ attachment: png, name: "willkommen.png" }]; e.setImage("attachment://willkommen.png").setThumbnail(null); }
-        }
-        await ch.send({ content: `${member}`, embeds: [e], files }).catch(() => {});
+        // Bots bekommen die Bot-Rolle, alle anderen sehen erst mal nur Regeln und Ankündigungen
+        if (member.guild.id === config.guildId && member.user.bot && ranks.isId(config.roles.bots)) await member.roles.add(config.roles.bots, "Bot-Rolle");
       },
       [Events.MessageCreate]: automod
     }
