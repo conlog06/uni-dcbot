@@ -1,5 +1,4 @@
 // Aufbau des Servers: Rollen, Kategorien und Kanäle, die /setup anlegt. Hier kannst du alles umbenennen oder ergänzen.
-// Die Fächer stehen nicht hier, sondern werden in Discord mit /fach verwaltet (Startwerte: SUBJECTS unten).
 "use strict";
 const { PermissionFlagsBits: P } = require("discord.js");
 
@@ -14,13 +13,8 @@ const ROLES = [
   { key: "member", name: "🎓 Student", color: "#3B82F6", hoist: true, permissions: [] } // erst nach Bestätigung durch Owner/Admin
 ];
 
-// Fächer beim ersten /setup, danach mit /fach ändern
-const SUBJECTS = [
-  { id: "bwl", name: "BWL", emoji: "📊" },
-  { id: "datenbanken", name: "Datenbanken", emoji: "💾" },
-  { id: "programmieren", name: "Programmieren", emoji: "☕" },
-  { id: "rechnungswesen", name: "Rechnungswesen", emoji: "🧮" }
-];
+// Vorschläge beim Eintragen von Klausuren (freier Text geht auch)
+const MODULES = ["Datenbanken", "Grundlagen der BWL", "Grundlagen und Konzepte höherer Programmiersprachen", "Rechnungswesen"];
 
 // access:
 //   public   alle sehen & lesen (auch ohne Freischaltung)     read     Studenten lesen, Moderator+ schreibt
@@ -28,7 +22,7 @@ const SUBJECTS = [
 //   log      Studenten lesen, nur der Bot schreibt                 silent   Studenten können rein, niemand spricht
 //   listen   wie silent, auch ohne Bildschirm teilen               stats    alle sehen, niemand kann rein
 //   mod / admin   nur Moderator+ / Admin+                          modlog   Moderator+ liest, nur der Bot schreibt
-const START = [
+const LAYOUT = [
   { key: "catStats", name: "📊 ÜBERBLICK", access: "stats", channels: [
     { key: "counters.members", counter: "members" },
     { key: "counters.exam", counter: "exam" }
@@ -38,11 +32,11 @@ const START = [
     { key: "rules", name: "📜・regeln", topic: "Regeln akzeptieren, dann schaltet dich ein Admin frei" },
     { key: "news", name: "📢・ankündigungen", topic: "Wichtiges rund um Uni und Server", announcement: true },
     { key: "guide", name: "🧭・so-gehts", access: "log", topic: "Was der Bot kann" },
-    { key: "selfRoles", name: "🎭・rollen", access: "log", topic: "Studiengang, Semester und Benachrichtigungen" }
+    { key: "selfRoles", name: "🎭・rollen", access: "log", topic: "Semester und Benachrichtigungen" }
   ] },
   { key: "catCampus", name: "🎓 CAMPUS", access: "write", channels: [
-    { key: "chat", name: "💬・uni-chat", topic: "Alles rund um die Uni" },
-    { key: "intro", name: "🙋・vorstellung", topic: "Studiengang, Semester, wo arbeitest du?", slowmode: 60 },
+    { key: "chat", name: "💬・uni-chat", topic: "Alles rund um Wirtschaftsinformatik" },
+    { key: "intro", name: "🙋・vorstellung", topic: "Semester, Betrieb, Hobbys?", slowmode: 60 },
     { key: "timetable", name: "🗓️・stundenplan", topic: "Stundenpläne, Raumänderungen, Ausfälle" },
     { key: "campus", name: "🍕・mensa-und-campus", topic: "Mensa, Parken, Bus und Bahn, Treffen" },
     { key: "polls", name: "🗳️・umfragen", topic: "Abstimmung starten mit /umfrage" },
@@ -50,6 +44,8 @@ const START = [
   ] },
   { key: "catLearn", name: "📚 LERNEN", access: "write", channels: [
     { key: "exams", name: "📅・klausuren", access: "log", topic: "Klausuren, Testate und Abgaben – Eintragen: /klausur import oder /klausur eintragen" },
+    { key: "questions", name: "❓・fragen", topic: "Modul und Frage reinschreiben – der Bot macht einen Thread daraus" },
+    { key: "files", name: "📎・unterlagen", topic: "Eigene Zusammenfassungen und Lernzettel – Modul dazuschreiben" },
     { key: "timer", name: "⏱️・lern-timer", topic: "Zusammen lernen: /lernen start · Rangliste: /lernen stand" },
     { key: "groups", name: "🤝・lerngruppen", topic: "Fach, Zeit, online oder vor Ort?" },
     { key: "links", name: "🔗・links-und-tools", topic: "Nützliche Seiten, Tools und Videos" }
@@ -61,10 +57,7 @@ const START = [
     { key: "silent", name: "🤫 Stilles Lernen", voice: true, access: "silent" },
     { key: "breakRoom", name: "☕ Pausenraum", voice: true },
     { key: "afk", name: "💤 AFK", voice: true, access: "listen" }
-  ] }
-];
-
-const END = [
+  ] },
   { key: "catTeam", name: "🔒 TEAM", access: "mod", channels: [
     { key: "approvals", name: "🛂・anfragen", access: "admin", topic: "Wer darf rein? Nur Owner und Admins können bestätigen" },
     { key: "teamChat", name: "💼・team-chat" },
@@ -76,14 +69,4 @@ const END = [
   ] }
 ];
 
-/** Eine Kategorie pro Fach. Archivierte Fächer bleiben lesbar. */
-const subjectCategory = s => ({ key: `subjects.${s.id}.category`, name: `${s.archived ? "📦" : s.emoji} ${s.name.toUpperCase()}`, access: s.archived ? "read" : "write", channels: [
-  { key: `subjects.${s.id}.chat`, name: `💬・${s.id}-chat`, topic: `Alles zu ${s.name}` },
-  { key: `subjects.${s.id}.questions`, name: `❓・${s.id}-fragen`, topic: "Frage einfach reinschreiben – der Bot macht einen Thread daraus" },
-  { key: `subjects.${s.id}.files`, name: `📎・${s.id}-unterlagen`, topic: "Eigene Zusammenfassungen, Lernzettel und Links" }
-] });
-
-/** Kompletter Aufbau: Start, aktive Fächer, archivierte Fächer, Team */
-const layout = subjects => [...START, ...subjects.filter(s => !s.archived).map(subjectCategory), ...subjects.filter(s => s.archived).map(subjectCategory), ...END];
-
-module.exports = { ROLES, SUBJECTS, layout, subjectCategory };
+module.exports = { ROLES, MODULES, LAYOUT };

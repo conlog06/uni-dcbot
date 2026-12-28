@@ -8,7 +8,7 @@ const DEFAULT_RULES = [
   "Ladet nur hoch, was ihr teilen dürft: eigene Zusammenfassungen ja, Skripte und Bücher nur mit Erlaubnis.",
   "Keine privaten Daten weitergeben – auch keine Noten, Matrikelnummern oder Zugangsdaten von anderen.",
   "Interna aus euren Betrieben bleiben im Betrieb.",
-  "Fragen gehören in den Fragen-Kanal des Fachs, damit andere sie wiederfinden.",
+  "Fragen gehören in den Fragen-Kanal, damit andere sie wiederfinden.",
   "Kein Spam, keine Werbung und keine unnötigen Pings.",
   "Vorlesungen und Gespräche nicht ohne Einverständnis aufnehmen.",
   "Prüfungstermine hier sind eine Hilfe. Verbindlich ist immer der offizielle Prüfungsplan.",

@@ -35,7 +35,7 @@ const client = new Client({
 });
 
 // „access“ muss zuerst kommen: Es sperrt Befehle für alle, die noch nicht freigeschaltet sind
-const MODULES = ["access", "server", "moderation", "community", "subjects", "selfroles", "tempvoice", "security", "warnings", "uni", "serverlog", "counters", "backup"];
+const MODULES = ["access", "server", "moderation", "community", "questions", "selfroles", "tempvoice", "security", "warnings", "uni", "serverlog", "counters", "backup"];
 
 (async () => {
   await store.init(config); // MySQL oder data.json laden, bevor die Module starten

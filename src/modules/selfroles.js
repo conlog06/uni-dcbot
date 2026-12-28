@@ -1,14 +1,13 @@
-// Rollen zum Selbstwählen: /rollen-panel postet Auswahlmenüs für Studiengang, Semester und Benachrichtigungen.
+// Rollen zum Selbstwählen: /rollen-panel postet Auswahlmenüs für Semester und Benachrichtigungen.
 // Die Rollen legt der Bot beim ersten Posten selbst an. Eigene Liste: "selfRoles": { "Gruppe": [["Name","Emoji"], …] }
 "use strict";
 const { SlashCommandBuilder, PermissionFlagsBits: P, ActionRowBuilder, StringSelectMenuBuilder } = require("discord.js");
 
 const DEFAULT = {
-  "🎓 Studiengang": [["Wirtschaftsinformatik", "💻"], ["BWL", "📊"], ["Informatik", "⌨️"], ["Wirtschaftsingenieurwesen", "⚙️"], ["Anderer Studiengang", "🎓"]],
   "📆 Semester": [["1. Semester", "1️⃣"], ["2. Semester", "2️⃣"], ["3. Semester", "3️⃣"], ["4. Semester", "4️⃣"], ["5. Semester", "5️⃣"], ["6. Semester", "6️⃣"], ["7. Semester", "7️⃣"]],
   "🔔 Benachrichtigungen": [["Klausuren", "📅"], ["News", "📢"], ["Lernrunden", "⏱️"]]
 };
-const SINGLE = ["🎓 Studiengang", "📆 Semester"]; // nur eine Auswahl möglich
+const SINGLE = ["📆 Semester"]; // nur eine Auswahl möglich
 
 module.exports = ({ config, store, util }) => {
   const ids = store.get("selfRoles", {}); // "Gruppe|Name" → roleId
@@ -38,7 +37,7 @@ module.exports = ({ config, store, util }) => {
       new StringSelectMenuBuilder().setCustomId(`self:${n}`).setPlaceholder(g).setMinValues(0).setMaxValues(SINGLE.includes(g) ? 1 : list.length)
         .addOptions(list.map(([name, emoji]) => ({ label: name, value: name, emoji })))));
     const e = util.embed("🎭 Wähle deine Rollen", [
-      "Studiengang, Semester und worüber du informiert werden willst.",
+      "Semester und worüber du informiert werden willst.",
       "", ...Object.entries(groups()).map(([g, list]) => `**${g}**\n${list.map(([n, em]) => `${em} ${n}`).join(" · ")}`),
       "", "> Auswahl ändern = einfach neu auswählen. Alles abwählen entfernt die Rollen der Gruppe.",
       "> **📅 Klausuren** hast du von Anfang an. Wähl es mit aus, wenn du die Erinnerungen behalten willst."].join("\n"));

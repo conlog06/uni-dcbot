@@ -117,7 +117,7 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
     ["rules", P.ViewChannel, all], ["rules", P.SendMessages, "admin"], ["news", P.SendMessages, "admin"], ["counters.exam", P.Connect, "admin"],
     ["chat", P.ViewChannel, in_], ["chat", P.SendMessages, in_], ["guide", P.ViewChannel, in_], ["guide", P.SendMessages, "admin"],
     ["selfRoles", P.ViewChannel, in_], ["exams", P.ViewChannel, in_], ["exams", P.SendMessages, "admin"], ["timer", P.SendMessages, in_],
-    ["subjects.bwl.chat", P.SendMessages, in_], ["subjects.datenbanken.questions", P.SendMessages, in_], ["subjects.programmieren.files", P.AttachFiles, in_],
+    ["questions", P.SendMessages, in_], ["files", P.AttachFiles, in_],
     ["voice1", P.Speak, in_], ["silent", P.Connect, in_], ["silent", P.Speak, "admin"], ["afk", P.Speak, "admin"],
     ["teamChat", P.ViewChannel, "mod admin"], ["approvals", P.ViewChannel, "admin"], ["modLog", P.ViewChannel, "mod admin"], ["modLog", P.SendMessages, "admin"], ["adminChat", P.ViewChannel, "admin"]
   ];
@@ -222,30 +222,13 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   assert.equal(Object.keys(store.get("studyTimers")).length, 0);
   assert.equal(store.get("studyMinutes")[who.student.id].total, 50);
   assert.match(await act(who.student, { commandName: "lernen", opts: { sub: "stand" } }), /50 Min/);
-  // Fächer: anlegen, archivieren, zurückholen
-  const fach = (m, o) => act(m, { commandName: "fach", opts: o });
-  assert.match(await fach(who.mod, { sub: "hinzufuegen", name: "Mathe" }), /Nur Admins/);
-  assert.match(await fach(who.admin, { sub: "hinzufuegen", name: "Höhere Mathematik", emoji: "📐" }), /ist da/);
-  assert.match(await fach(who.admin, { sub: "hinzufuegen", name: "höhere mathematik" }), /gibt es schon/);
-  assert.match(await fach(who.admin, { sub: "hinzufuegen", name: "Test", emoji: "<:x:123>" }), /normales Emoji/);
-  assert.equal(await act(who.admin, { kind: "auto", commandName: undefined, opts: { typed: "math" } }), "Höhere Mathematik");
-  const hm = C.subjects["hoehere-mathematik"], cat = channels.find(c => c.id === hm.category);
-  assert(cat.name === "📐 HÖHERE MATHEMATIK" && channels.find(c => c.id === hm.chat).name === "💬・hoehere-mathematik-chat" && channels.find(c => c.id === hm.chat).parent_id === cat.id);
-  assert(cat.position < channels.find(c => c.id === C.catTeam).position, "Fach vor dem Team-Bereich");
-  // Zustand vom nachgebauten Server übernehmen (echt kommt er übers Gateway)
-  const sync = () => channels.forEach(c => g.channels.cache.get(c.id)?._patch(c));
-  const total = channels.length;
-  assert.match(await fach(who.admin, { sub: "archivieren", fach: "Höhere Mathematik" }), /im Archiv/); sync();
-  assert(cat.name.startsWith("📦") && channels.length === total);
-  assert(can(who.student, `subjects.hoehere-mathematik.chat`, P.ReadMessageHistory) && !can(who.student, `subjects.hoehere-mathematik.chat`, P.SendMessages));
-  assert.match(await fach(who.admin, { sub: "hinzufuegen", name: "Höhere Mathematik" }), /ist da/); sync();
-  assert(cat.name.startsWith("📐") && channels.length === total && can(who.student, `subjects.hoehere-mathematik.chat`, P.SendMessages));
+  assert.equal(await act(who.admin, { kind: "auto", opts: { typed: "bwl" } }), "Grundlagen der BWL");
   // Fragen: Nachricht wird zum Thread, Antworten und andere Kanäle nicht
   const threads = () => calls["POST /channels/x/messages/x/threads"] || 0;
-  const { TextChannel } = require("discord.js"), qch = g.channels.cache.get(C.subjects.bwl.questions); assert(qch instanceof TextChannel);
+  const { TextChannel } = require("discord.js"), qch = g.channels.cache.get(C.questions); assert(qch instanceof TextChannel);
   const ask = async (channel, more = {}) => { const mid = id(); channels.push({ id: mid, type: 11, parent_id: channel.id });
     const m = channel.messages._add({ id: mid, channel_id: channel.id, guild_id: G, author: who.student.user.toJSON ? user(who.student.id, false) : {}, content: "Wie geht die Andler-Formel?", type: 0, attachments: [], embeds: [], mentions: [], mention_roles: [], timestamp: new Date().toISOString(), ...more });
-    await ctx.modules.subjects.events.messageCreate(m); channels.pop(); };
+    await ctx.modules.questions.events.messageCreate(m); channels.pop(); };
   await ask(qch); assert.equal(threads(), 1); assert.match(sent.at(-1).content, /Gelöst/);
   await ask(qch, { message_reference: { channel_id: qch.id, message_id: id() } }); await ask(g.channels.cache.get(C.chat)); assert.equal(threads(), 1);
   let closed = null; const th = { name: "Andler", setName: async n => { th.name = n; }, setArchived: async () => { closed = true; } };
@@ -287,9 +270,9 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   assert.deepEqual(channels.map(c => c.id), oldIds, "ohne Bestätigung bleibt alles");
   await wipeForm("löschen");
   assert(!channels.some(c => oldIds.includes(c.id)), "alle alten Kanäle weg");
-  const now = c => channels.some(k => k.id === c), subs = store.get("subjects").length;
-  assert.equal(channels.length, 52 + (subs - 4) * 4);
-  assert([C.rules, C.adminChat, C.exams, C.subjects.bwl.chat, C.counters.exam].every(now) && guild.rules_channel_id === C.rules);
+  const now = c => channels.some(k => k.id === c);
+  assert.equal(channels.length, count[1]);
+  assert([C.rules, C.adminChat, C.exams, C.questions, C.counters.exam].every(now) && guild.rules_channel_id === C.rules);
   assert.match(lastIn(C.adminChat).embeds[0].description, new RegExp(`${oldIds.length} alte`));
   assert(!lastIn(C.adminChat).embeds[0].description.includes("⚠️"), lastIn(C.adminChat).embeds[0].description);
   assert(lastIn(C.approvals).embeds[0].description.includes(waiting.id), "offene Anfrage ist mit umgezogen");

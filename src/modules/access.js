@@ -53,7 +53,7 @@ module.exports = ctx => {
     const remind = ctx.modules.selfroles.notify("Klausuren"); // Klausur-Erinnerungen sind anfangs an, abwählbar im Rollen-Kanal
     const add = remind && member.guild.roles.cache.has(remind) ? [config.roles.member, remind] : [config.roles.member];
     if (!await member.roles.add(add, `Freigeschaltet von ${by.tag}`).then(() => true, () => false)) return false;
-    await member.send(`✅ Du bist auf **${member.guild.name}** freigeschaltet.${config.channels.selfRoles ? ` Studiengang und Semester wählst du in <#${config.channels.selfRoles}>.` : ""}`).catch(() => {});
+    await member.send(`✅ Du bist auf **${member.guild.name}** freigeschaltet.${config.channels.selfRoles ? ` Dein Semester wählst du in <#${config.channels.selfRoles}>.` : ""}`).catch(() => {});
     return true;
   }
 

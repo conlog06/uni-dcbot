@@ -1,7 +1,7 @@
 {
   "name": "uni-bot",
   "version": "1.0.0",
-  "description": "Uni-Bot – richtet den Uni-Discord ein: Fächer, Klausurplan, Lern-Timer und Moderation",
+  "description": "Uni-Bot – richtet den Uni-Discord ein: Klausurplan, Lern-Timer und Moderation",
   "main": "index.js",
   "private": true,
   "scripts": {

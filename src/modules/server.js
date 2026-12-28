@@ -7,7 +7,7 @@ const {
   SlashCommandBuilder, PermissionFlagsBits: P, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle,
   ModalBuilder, TextInputBuilder, TextInputStyle, GuildFeature, GuildVerificationLevel, GuildExplicitContentFilter, GuildDefaultMessageNotifications, GuildSystemChannelFlags
 } = require("discord.js");
-const { ROLES, layout, subjectCategory } = require("../layout");
+const { ROLES, LAYOUT } = require("../layout");
 
 const LOGO = require("path").join(__dirname, "..", "..", "assets", "logo.png");
 
@@ -74,8 +74,6 @@ module.exports = ctx => {
     return [...map.values()].map(o => ({ id: o.id, allow: [...o.allow], deny: [...o.deny] }));
   }
 
-  const plan = () => layout(mod("subjects").list());
-
   // ---------------------------------------------------------------- Schritte
 
   async function ensureRoles(guild, log) {
@@ -136,7 +134,6 @@ module.exports = ctx => {
   }
 
   async function ensureChannels(guild, log, progress) {
-    const LAYOUT = plan();
     await guild.channels.fetch();
     const { t } = await ranks.tiers(guild);
     const stats = { made: 0, kept: 0 }, cats = [];
@@ -148,17 +145,6 @@ module.exports = ctx => {
     }
     await guild.channels.setPositions(cats.map((c, n) => ({ channel: c.id, position: n }))).catch(() => {});
     log.push(`📁 ${stats.made} Kategorien & Kanäle angelegt, ${stats.kept} waren schon da (Rechte aufgefrischt)`);
-  }
-
-  /** Kanäle eines Fachs anlegen bzw. Rechte und Name nach dem Archivieren anpassen, dann Kategorien sortieren */
-  async function applySubject(guild, subject) {
-    await guild.channels.fetch();
-    const { t } = await ranks.tiers(guild), stats = { made: 0, kept: 0 }, c = subjectCategory(subject);
-    const cat = await ensureChannel(guild, { ...c, category: true }, c.access, null, t, stats);
-    if (cat.name !== c.name) await cat.setName(c.name, "/fach");
-    for (const s of c.channels) await ensureChannel(guild, s, s.access || c.access, cat, t, stats);
-    const cats = plan().map(x => at(config.channels, x.key)).filter(id => guild.channels.cache.has(id));
-    await guild.channels.setPositions(cats.map((id, n) => ({ channel: id, position: n }))).catch(() => {});
   }
 
   async function communityMode(guild, log) {
@@ -187,7 +173,7 @@ module.exports = ctx => {
       }
     }
     // Ankündigungen: andere Server können dem Kanal erst mit der Community-Funktion folgen
-    for (const s of plan().flatMap(c => c.channels).filter(s => s.announcement)) {
+    for (const s of LAYOUT.flatMap(c => c.channels).filter(s => s.announcement)) {
       const news = guild.channels.cache.get(at(ch, s.key));
       if (news?.type === ChannelType.GuildText) await news.setType(ChannelType.GuildAnnouncement, "/setup").catch(() => {});
     }
@@ -210,12 +196,12 @@ module.exports = ctx => {
   function guide() {
     const ch = config.channels, link = id => `<#${id}>`;
     return { embeds: [util.embed("🧭 So geht's", [
-      `**📚 Fächer** – jedes Fach hat Chat, Fragen und Unterlagen. Schreibst du in einen Fragen-Kanal, macht der Bot einen Thread daraus. Ist alles klar, klick auf **Gelöst**.`, "",
+      `**❓ Fragen** – ${link(ch.questions)}\nSchreib Modul und Frage rein, der Bot macht einen Thread daraus. Ist alles klar, klick auf **Gelöst**.`, "",
       `**📅 Klausuren** – ${link(ch.exams)}\n\`/klausur import\` liest ein Foto vom Prüfungsplan ein, \`/klausur eintragen\` geht von Hand. Erinnerung 14, 7, 3 und 1 Tag vorher und am Tag selbst.`, "",
       `**⏱️ Zusammen lernen** – ${link(ch.timer)}\n\`/lernen start\` startet 4 × 25 Minuten mit Pausen, \`/lernen stand\` zeigt die Rangliste der Woche.`, "",
       `**🔊 Eigener Lernraum** – ${link(ch.tempVoiceCreate)} betreten, dann mit \`/voice\` steuern.`, "",
       `**🗳️ Abstimmen** – \`/umfrage\`, am besten in ${link(ch.polls)}`, "",
-      `**🎭 Rollen** – Studiengang, Semester und Benachrichtigungen in ${link(ch.selfRoles)}`].join("\n"))] };
+      `**🎭 Rollen** – Semester und Benachrichtigungen in ${link(ch.selfRoles)}`].join("\n"))] };
   }
 
   async function panels(guild, log) {
@@ -291,7 +277,7 @@ module.exports = ctx => {
 
   async function handle(i) {
     if (i.isChatInputCommand() && i.commandName === "setup") {
-      const LAYOUT = plan(), n = LAYOUT.reduce((a, c) => a + c.channels.length, 0);
+      const n = LAYOUT.reduce((a, c) => a + c.channels.length, 0);
       return i.reply({ flags: 64, embeds: [util.embed("🧰 Server einrichten", [
         `Ich lege **${ROLES.length} Rollen**, **${LAYOUT.length} Kategorien** und **${n} Kanäle** an und poste alle Panels:`, "",
         ...LAYOUT.map(c => `**${c.name}**\n${c.channels.map(s => s.counter ? { members: "👥 Mitglieder", exam: "📅 Nächste Klausur" }[s.counter] : s.name).join(" · ")}`), "",
@@ -324,7 +310,6 @@ module.exports = ctx => {
         "**Jetzt noch du:**",
         "• Dem Team die Rollen 🛡️ Admin und ⚔️ Moderator geben",
         "• Neue Leute bestätigen: Anfragen kommen in **🛂・anfragen**, nur Owner und Admins können freischalten",
-        "• Fächer prüfen: `/fach hinzufuegen` und `/fach archivieren`",
         "• Klausurtermine eintragen: `/klausur import` mit Foto vom Prüfungsplan"].join("\n").slice(0, 4000))], components: [] };
       // Der Kanal mit der Antwort kann inzwischen gelöscht sein → Ergebnis in den Admin-Chat
       if (wipe || log.gone?.has(i.channelId)) await (await util.channel(client, config.channels.adminChat))?.send({ content: `${i.user}`, ...done }).catch(e => ctx.errors.log("/setup Ergebnis", e));
@@ -336,5 +321,5 @@ module.exports = ctx => {
     return true;
   }
 
-  return { commands, handle, run, reset, applySubject };
+  return { commands, handle, run, reset };
 };
