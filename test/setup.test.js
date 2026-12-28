@@ -118,6 +118,7 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   const expect = [ // Kanal, Recht, wer darf
     ["rules", P.ViewChannel, all], ["rules", P.SendMessages, "admin"], ["news", P.SendMessages, "admin"],
     ["chat", P.ViewChannel, in_], ["chat", P.SendMessages, in_], ["exams", P.ViewChannel, in_], ["exams", P.SendMessages, "admin"],
+    ["meetings", P.ViewChannel, in_], ["meetings", P.UseApplicationCommands, in_], ["meetings", P.SendMessages, "admin"],
     ["subject.bwl", P.SendMessages, in_], ["subject.db", P.AttachFiles, in_], ["subject.prog", P.CreatePublicThreads, in_], ["subject.rewe", P.ViewChannel, in_],
     ["counters.exam", P.ViewChannel, all], ["counters.members", P.Connect, "admin"], ["tempVoiceCreate", P.Connect, in_],
     ["voice1", P.Speak, in_], ["voice2", P.Connect, in_],
@@ -279,7 +280,7 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   assert.match(await tm(who.student, { sub: "hinzufuegen", thema: "X", datum: "31.02.", uhrzeit: "10:00" }), /Datum wie/);
   assert.match(await tm(who.student, { sub: "hinzufuegen", thema: "SQL üben", datum: "morgen", uhrzeit: "18:30", info: "Joins" }, { channelId: C.exams, channel: g.channels.cache.get(C.exams) }), /Termin steht/);
   const [mno, meet] = Object.entries(store.get("meetings").items)[0], tp = (m, w) => press(m, `termin:${w}:${mno}`);
-  assert(meet.channel === C.chat && lastIn(C.chat).embeds[0].title.includes("SQL üben"), "nicht zwischen den Klausurplan");
+  assert(meet.channel === C.meetings && lastIn(C.meetings).embeds[0].title.includes("SQL üben"), "im Termin-Kanal");
   const pal = as(R.member), stranger = as();
   assert.match(await tp(stranger, "join"), /zuerst die Regeln/); await tp(pal, "join"); assert.deepEqual(meet.users, [who.student.id, pal.id]);
   await tp(pal, "join"); assert.equal(meet.users.length, 1); await tp(pal, "join");
@@ -345,7 +346,7 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   assert(!lastIn(C.approvals).embeds[0].description.includes("⚠️"), lastIn(C.approvals).embeds[0].description);
   assert([...messages.values()].some(m => m.channel_id === C.approvals && m.embeds[0]?.description.includes(waiting.id)), "offene Anfrage ist mit umgezogen");
   assert.match(lastIn(C.exams).embeds[0].description, /Datenbanken/);
-  assert(lastIn(C.chat).embeds[0].title.includes("Umzug"), "offener Termin zieht mit um");
+  assert(lastIn(C.meetings).embeds[0].title.includes("Umzug"), "offener Termin zieht mit um");
 
   assert.deepEqual([...slow], [], "zu spät geantwortet");
 

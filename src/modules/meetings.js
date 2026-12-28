@@ -40,16 +40,19 @@ module.exports = ctx => {
       new ButtonBuilder().setCustomId(`termin:cancel:${no}`).setLabel("Absagen").setStyle(ButtonStyle.Secondary))] };
   }
 
+  /** Termin-Kanal; vor dem nächsten /setup gibt es ihn noch nicht, dann der Uni-Chat */
+  const home = async () => await util.channel(client, config.channels.meetings) || util.channel(client, config.channels.chat);
+
   async function refresh(no, t) {
     const ch = await util.channel(client, t.channel), msg = ch && await ch.messages.fetch(t.message).catch(() => null);
     if (msg) await msg.edit(card(no, t)).catch(() => {});
     return msg;
   }
 
-  /** Teilnehmer im Kanal des Termins erwähnen (gibt es ihn nicht mehr: Uni-Chat) */
+  /** Teilnehmer im Kanal des Termins erwähnen (gibt es ihn nicht mehr: im aktuellen Termin-Kanal) */
   async function tell(t, text, users = t.users) {
     if (!users.length) return;
-    const ch = await util.channel(client, t.channel) || await util.channel(client, config.channels.chat), some = users.slice(0, 80);
+    const ch = await util.channel(client, t.channel) || await home(), some = users.slice(0, 80);
     if (ch) await ch.send({ content: `${text}\n${some.map(u => `<@${u}>`).join(" ")}`, allowedMentions: { users: some } });
   }
 
@@ -144,21 +147,24 @@ module.exports = ctx => {
     if (at - Date.now() > 180 * 86400e3) return reply("❌ Höchstens 6 Monate im Voraus.");
     if (open().filter(([, t]) => t.host === i.user.id).length >= MAX_OPEN) return reply(`❌ Du hast schon ${MAX_OPEN} offene Termine.`);
     const done = await util.later(i);
-    // Im Uni- oder Fach-Kanal bleibt der Termin dort, sonst kommt er in den Uni-Chat (z. B. nicht zwischen den Klausurplan)
-    const here = i.channelId === config.channels.chat || i.channel?.parentId === config.channels.catSubjects;
-    const ch = here ? i.channel : await util.channel(client, config.channels.chat);
-    if (!ch) return done("❌ Der Uni-Chat fehlt – ein Admin muss `/setup` ausführen.");
+    const ch = await home();
+    if (!ch) return done("❌ Der Kanal für Lerntermine fehlt – ein Admin muss `/setup` ausführen.");
     const no = data.next++, t = { topic: i.options.getString("thema").trim(), info: i.options.getString("info")?.trim() || null, at, host: i.user.id, users: [i.user.id], channel: ch.id, status: "open" };
     t.message = (await ch.send(card(no, t))).id;
     data.items[no] = t; save();
-    return done(`✅ Termin steht: <t:${unix(t)}:F>${here ? "" : ` in ${ch}`}. Der Lernraum öffnet sich 5 Minuten vorher.`);
+    return done(`✅ Termin steht: <t:${unix(t)}:F> in ${ch}. Der Lernraum öffnet sich 5 Minuten vorher.`);
   }
 
-  /** Offene Termine neu posten, wenn ihr Kanal gelöscht wird (/setup → alles löschen) */
-  async function repost(gone) {
-    const ch = await util.channel(client, config.channels.chat);
+  /** Offene Termine in den Termin-Kanal holen, falls sie woanders stehen oder ihr Kanal gelöscht wird (bei /setup) */
+  async function repost() {
+    const ch = await util.channel(client, config.channels.meetings);
     if (!ch) return;
-    for (const [no, t] of open()) if (gone.has(t.channel)) { t.message = (await ch.send(card(no, t))).id; t.channel = ch.id; save(); }
+    for (const [no, t] of open()) {
+      if (t.channel === ch.id) continue;
+      const old = await util.channel(client, t.channel), msg = old && await old.messages.fetch(t.message).catch(() => null);
+      t.message = (await ch.send(card(no, t))).id; t.channel = ch.id; save();
+      if (msg) await msg.delete().catch(() => {});
+    }
   }
 
   return { commands, handle, tick, when, repost, ready() { const run = () => tick().catch(e => errors.log("Lerntermine", e)); run(); setInterval(run, 15e3); } };

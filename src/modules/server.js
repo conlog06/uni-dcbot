@@ -194,6 +194,7 @@ module.exports = ctx => {
       try { await panel(key, payload); ok++; } catch (e) { log.push(`⚠️ Panel „${key}“: ${e.message}`); }
     }
     await mod("uni").refresh().catch(e => log.push(`⚠️ Klausurplan: ${e.message}`));
+    await mod("meetings").repost().catch(e => log.push(`⚠️ Lerntermine: ${e.message}`));
     log.push(`📌 ${ok} von ${list.length} Panels gepostet`);
   }
 
@@ -259,7 +260,6 @@ module.exports = ctx => {
     try {
       const log = await run(guild, progress);
       await mod("access").repost();
-      await mod("meetings").repost(doomed);
       await progress("🗑️ Alte Kanäle löschen …");
       let gone = 0;
       const failed = [];
