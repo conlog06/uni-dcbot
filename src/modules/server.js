@@ -1,0 +1,271 @@
+// /setup (nur Admins): legt Rollen, Kategorien, Kanäle und Rechte aus src/layout.js an, postet alle Panels,
+// schaltet die Community-Funktion ein und trägt sämtliche IDs selbst in config.json ein.
+// Gefahrlos wiederholbar: Vorhandenes wird wiederverwendet, Fehlendes ergänzt. Gelöscht wird nie etwas.
+"use strict";
+const {
+  SlashCommandBuilder, PermissionFlagsBits: P, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle,
+  GuildFeature, GuildVerificationLevel, GuildExplicitContentFilter, GuildDefaultMessageNotifications, GuildSystemChannelFlags
+} = require("discord.js");
+const { ROLES, layout, subjectCategory } = require("../layout");
+
+const LOGO = require("path").join(__dirname, "..", "..", "assets", "logo.png");
+
+const READ = [P.ViewChannel, P.ReadMessageHistory, P.AddReactions];
+const WRITE = [P.SendMessages, P.SendMessagesInThreads, P.CreatePublicThreads, P.AttachFiles, P.EmbedLinks, P.UseExternalEmojis, P.UseExternalStickers, P.UseApplicationCommands];
+const NOWRITE = [P.SendMessages, P.CreatePublicThreads, P.CreatePrivateThreads];
+const TALK = [P.ViewChannel, P.ReadMessageHistory, P.SendMessages, P.Connect, P.Speak, P.Stream, P.UseVAD, P.UseSoundboard, P.UseEmbeddedActivities];
+const MODVOICE = [P.ViewChannel, P.Connect, P.Speak, P.MoveMembers, P.MuteMembers, P.DeafenMembers];
+const BOT = [...READ, ...WRITE, P.ManageMessages, P.ManageChannels, P.ManageRoles, P.Connect, P.Speak, P.MoveMembers];
+
+const at = (obj, key) => key.split(".").reduce((o, k) => o?.[k], obj);
+
+module.exports = ctx => {
+  const { client, config, store, util } = ctx;
+  const ranks = require("../ranks")(config);
+  const mod = name => ctx.modules[name];
+  let running = false;
+
+  const commands = [
+    new SlashCommandBuilder().setName("setup").setDescription("Kompletten Server einrichten: Rollen, Channels, Rechte, Panels (nur Admins)")
+      .setDefaultMemberPermissions(P.Administrator).setDMPermission(false)
+  ];
+
+  // ---------------------------------------------------------------- Rechte
+
+  function overwrites(guild, access, voice, t) {
+    const everyone = guild.id, member = config.roles.member;
+    const map = new Map();
+    const add = (ids, allow, deny = []) => {
+      for (const id of [ids].flat()) {
+        const o = map.get(id) || { id, allow: new Set(), deny: new Set() };
+        for (const p of deny) if (!o.allow.has(p)) o.deny.add(p);
+        for (const p of allow) { o.allow.add(p); o.deny.delete(p); }
+        map.set(id, o);
+      }
+    };
+    add(client.user.id, BOT);
+    const hidden = () => add(everyone, [], [P.ViewChannel, P.Connect]);
+    switch (access) {
+      case "stats": add(everyone, [P.ViewChannel], [P.Connect, P.SendMessages]); break;
+      case "public": add(everyone, READ, NOWRITE); break;
+      case "read":
+        hidden(); add([member, config.roles.bots, ...t.mod], [...READ, P.SendMessagesInThreads, P.UseApplicationCommands], NOWRITE);
+        add(t.mod, [...WRITE, P.ManageMessages, P.MentionEveryone]); break;
+      case "write":
+        hidden(); add([member, config.roles.bots, ...t.mod], [...READ, ...WRITE]); add(t.mod, [P.ManageMessages]); break;
+      case "voice":
+        hidden(); add([member, config.roles.bots, ...t.mod], TALK); add(t.mod, MODVOICE); break;
+      case "listen":
+        hidden(); add([member, config.roles.bots, ...t.mod], [P.ViewChannel, P.Connect], [P.Speak, P.Stream, P.SendMessages]); break;
+      case "silent":
+        hidden(); add([member, ...t.mod], [P.ViewChannel, P.ReadMessageHistory, P.SendMessages, P.Connect, P.Stream], [P.Speak]); break;
+      case "log":
+        hidden(); add([member, config.roles.bots, ...t.mod], [...READ, P.UseApplicationCommands], NOWRITE); break;
+      case "mod": hidden(); add(t.mod, voice ? TALK : [...READ, ...WRITE]); break;
+      case "modlog": hidden(); add(t.mod, READ, NOWRITE); break;
+      case "admin": hidden(); add(t.admin, voice ? TALK : [...READ, ...WRITE]); break;
+      default: throw new Error(`Unbekannte Zugriffsart „${access}“ in src/layout.js`);
+    }
+    return [...map.values()].map(o => ({ id: o.id, allow: [...o.allow], deny: [...o.deny] }));
+  }
+
+  const plan = () => layout(mod("subjects").list());
+
+  // ---------------------------------------------------------------- Schritte
+
+  async function ensureRoles(guild, log) {
+    await guild.roles.fetch();
+    const list = [];
+    let made = 0;
+    for (const r of ROLES) {
+      const id = at(config.roles, r.key);
+      let role = guild.roles.cache.get(id) || guild.roles.cache.find(x => x.name === r.name && !x.managed);
+      if (!role) {
+        role = await guild.roles.create({ name: r.name, colors: { primaryColor: r.color || 0 }, hoist: !!r.hoist, permissions: r.permissions, reason: "/setup" });
+        made++;
+      }
+      list.push(role);
+      if (id !== role.id) ranks.save([[`roles.${r.key}`, role.id]]);
+    }
+    const map = config.roles.ranks;
+    ranks.save([["roles.staff", [map.owner, map.admin, map.moderator]]]);
+    // Reihenfolge wie im Layout (nur Rollen, die der Bot verschieben darf)
+    await guild.roles.fetch();
+    const mine = list.map(r => guild.roles.cache.get(r.id)).filter(r => r?.editable);
+    const slots = mine.map(r => r.position).sort((a, b) => b - a);
+    if (mine.some((r, n) => r.position !== slots[n])) {
+      await guild.roles.setPositions(mine.map((r, n) => ({ role: r.id, position: slots[n] }))).catch(() => log.push("⚠️ Rollen-Reihenfolge bitte kurz selbst prüfen."));
+    }
+    log.push(`🎭 ${made} Rollen angelegt, ${list.length - made} waren schon da`);
+    // @everyone darf nicht alle pingen
+    const ev = guild.roles.everyone;
+    if (ev.permissions.has(P.MentionEveryone)) await ev.setPermissions(ev.permissions.remove(P.MentionEveryone), "/setup").catch(() => {});
+    // Bot-Rolle an alle Bots
+    const bots = (await util.members(guild)).filter(m => m.user.bot && !m.roles.cache.has(config.roles.bots));
+    let given = 0;
+    for (const m of bots.values()) if (await m.roles.add(config.roles.bots, "/setup").then(() => true, () => false)) given++;
+    if (given) log.push(`🤖 Bot-Rolle an ${given} ${given === 1 ? "Bot" : "Bots"} vergeben`);
+    if (given < bots.size) log.push(`⚠️ ${bots.size - given} Bots konnte ich die Bot-Rolle nicht geben – meine Rolle muss höher stehen.`);
+    const owner = await guild.fetchOwner().catch(() => null);
+    if (owner) await owner.roles.add([map.owner, config.roles.member], "/setup").catch(() => log.push("⚠️ Owner-Rolle konnte ich nicht vergeben – bitte selbst geben."));
+  }
+
+  async function ensureChannel(guild, spec, access, parent, t, stats) {
+    const type = spec.category ? ChannelType.GuildCategory : spec.voice || spec.counter ? ChannelType.GuildVoice : ChannelType.GuildText;
+    const name = spec.counter ? mod("counters").names[spec.counter](guild) : spec.name;
+    const same = c => c.type === type || (type === ChannelType.GuildText && c.type === ChannelType.GuildAnnouncement);
+    const saved = at(config.channels, spec.key);
+    let ch = guild.channels.cache.get(saved);
+    if (!ch || !same(ch)) ch = guild.channels.cache.find(c => same(c) && c.name === name);
+    const permissionOverwrites = overwrites(guild, access, type === ChannelType.GuildVoice, t);
+    if (ch) {
+      await ch.permissionOverwrites.set(permissionOverwrites, "/setup");
+      stats.kept++;
+    } else {
+      ch = await guild.channels.create({ name, type, parent: parent?.id, topic: spec.topic, userLimit: spec.limit,
+        rateLimitPerUser: spec.slowmode, permissionOverwrites, reason: "/setup" });
+      stats.made++;
+    }
+    if (saved !== ch.id) ranks.save([[`channels.${spec.key}`, ch.id]]);
+    return ch;
+  }
+
+  async function ensureChannels(guild, log, progress) {
+    const LAYOUT = plan();
+    await guild.channels.fetch();
+    const { t } = await ranks.tiers(guild);
+    const stats = { made: 0, kept: 0 }, cats = [];
+    for (const c of LAYOUT) {
+      await progress(`📁 ${c.name} …`);
+      const cat = await ensureChannel(guild, { ...c, category: true }, c.access, null, t, stats);
+      cats.push(cat);
+      for (const s of c.channels) await ensureChannel(guild, s, s.access || c.access, cat, t, stats);
+    }
+    await guild.channels.setPositions(cats.map((c, n) => ({ channel: c.id, position: n }))).catch(() => {});
+    log.push(`📁 ${stats.made} Kategorien & Kanäle angelegt, ${stats.kept} waren schon da (Rechte aufgefrischt)`);
+  }
+
+  /** Kanäle eines Fachs anlegen bzw. Rechte und Name nach dem Archivieren anpassen, dann Kategorien sortieren */
+  async function applySubject(guild, subject) {
+    await guild.channels.fetch();
+    const { t } = await ranks.tiers(guild), stats = { made: 0, kept: 0 }, c = subjectCategory(subject);
+    const cat = await ensureChannel(guild, { ...c, category: true }, c.access, null, t, stats);
+    if (cat.name !== c.name) await cat.setName(c.name, "/fach");
+    for (const s of c.channels) await ensureChannel(guild, s, s.access || c.access, cat, t, stats);
+    const cats = plan().map(x => at(config.channels, x.key)).filter(id => guild.channels.cache.has(id));
+    await guild.channels.setPositions(cats.map((id, n) => ({ channel: id, position: n }))).catch(() => {});
+  }
+
+  async function communityMode(guild, log) {
+    // Logo nur setzen, wenn der Server noch kein Icon bzw. der Bot noch kein Profilbild hat
+    if (!guild.icon) await guild.setIcon(LOGO, "/setup").then(() => log.push("🖼️ Server-Icon gesetzt"), () => log.push("⚠️ Server-Icon bitte selbst hochladen (assets/logo.png)."));
+    if (!client.user.avatar) await client.user.setAvatar(LOGO).then(() => log.push("🖼️ Bot-Profilbild gesetzt"), () => {});
+    const ch = config.channels;
+    await guild.edit({ afkChannel: ch.afk, afkTimeout: 300, systemChannel: ch.chat,
+      systemChannelFlags: [GuildSystemChannelFlags.SuppressJoinNotifications, GuildSystemChannelFlags.SuppressGuildReminderNotifications],
+      reason: "/setup" }).catch(e => log.push(`⚠️ AFK-/System-Kanal: ${e.message}`));
+    if (!guild.features.includes(GuildFeature.Community)) {
+      try {
+        await guild.edit({
+          features: [...guild.features, GuildFeature.Community], rulesChannel: ch.rules, publicUpdatesChannel: ch.adminChat,
+          verificationLevel: Math.max(guild.verificationLevel, GuildVerificationLevel.Low),
+          explicitContentFilter: GuildExplicitContentFilter.AllMembers,
+          defaultMessageNotifications: GuildDefaultMessageNotifications.OnlyMentions, preferredLocale: "de", reason: "/setup"
+        });
+      } catch (e) {
+        log.push(`⚠️ Community-Funktion bitte selbst einschalten (Servereinstellungen → Community aktivieren): ${e.message}`);
+        return;
+      }
+    }
+    // Ankündigungen: andere Server können dem Kanal erst mit der Community-Funktion folgen
+    for (const s of plan().flatMap(c => c.channels).filter(s => s.announcement)) {
+      const news = guild.channels.cache.get(at(ch, s.key));
+      if (news?.type === ChannelType.GuildText) await news.setType(ChannelType.GuildAnnouncement, "/setup").catch(() => {});
+    }
+    log.push("🌍 Community-Server aktiv");
+  }
+
+  /** Panel posten oder das vorhandene aktualisieren */
+  async function panel(key, payload) {
+    const ids = store.get("panels", {});
+    const ch = await util.channel(client, config.channels[key]);
+    if (!ch) throw new Error(`Kanal ${key} fehlt`);
+    const old = ids[key]?.channel === ch.id ? await ch.messages.fetch(ids[key].message).catch(() => null) : null;
+    if (old) return old.edit(payload);
+    const msg = await ch.send(payload);
+    ids[key] = { channel: ch.id, message: msg.id };
+    store.set("panels", ids);
+    return msg;
+  }
+
+  function guide() {
+    const ch = config.channels, link = id => `<#${id}>`;
+    return { embeds: [util.embed("🧭 So geht's", [
+      `**📚 Fächer** – jedes Fach hat Chat, Fragen und Unterlagen. Schreibst du in einen Fragen-Kanal, macht der Bot einen Thread daraus. Ist alles klar, klick auf **Gelöst**.`, "",
+      `**📅 Klausuren** – ${link(ch.exams)}\n\`/klausur import\` liest ein Foto vom Prüfungsplan ein, \`/klausur eintragen\` geht von Hand. Erinnerung 14, 7, 3 und 1 Tag vorher und am Tag selbst.`, "",
+      `**⏱️ Zusammen lernen** – ${link(ch.timer)}\n\`/lernen start\` startet 4 × 25 Minuten mit Pausen, \`/lernen stand\` zeigt die Rangliste der Woche.`, "",
+      `**🔊 Eigener Lernraum** – ${link(ch.tempVoiceCreate)} betreten, dann mit \`/voice\` steuern.`, "",
+      `**🗳️ Abstimmen** – \`/umfrage\`, am besten in ${link(ch.polls)}`, "",
+      `**🎭 Rollen** – Studiengang, Semester und Benachrichtigungen in ${link(ch.selfRoles)}`].join("\n"))] };
+  }
+
+  async function panels(guild, log) {
+    await mod("selfroles").ensureRoles(guild);
+    const list = [["rules", mod("community").rulesPanel()], ["guide", guide()], ["selfRoles", mod("selfroles").panel()]];
+    let ok = 0;
+    for (const [key, payload] of list) {
+      try { await panel(key, payload); ok++; } catch (e) { log.push(`⚠️ Panel „${key}“: ${e.message}`); }
+    }
+    await mod("uni").refresh().catch(e => log.push(`⚠️ Klausurplan: ${e.message}`));
+    log.push(`📌 ${ok} von ${list.length} Panels gepostet`);
+  }
+
+  async function run(guild, progress = async () => {}) {
+    const log = [];
+    await progress("🎭 Rollen …");
+    await ensureRoles(guild, log);
+    await ensureChannels(guild, log, progress);
+    await progress("🌍 Community-Funktion …");
+    await communityMode(guild, log);
+    await progress("📌 Panels …");
+    await panels(guild, log);
+    return log;
+  }
+
+  // ---------------------------------------------------------------- Befehl
+
+  async function handle(i) {
+    if (i.isChatInputCommand() && i.commandName === "setup") {
+      const LAYOUT = plan(), n = LAYOUT.reduce((a, c) => a + c.channels.length, 0);
+      return i.reply({ flags: 64, embeds: [util.embed("🧰 Server einrichten", [
+        `Ich lege **${ROLES.length} Rollen**, **${LAYOUT.length} Kategorien** und **${n} Kanäle** an und poste alle Panels:`, "",
+        ...LAYOUT.map(c => `**${c.name}**\n${c.channels.map(s => s.counter ? { members: "👥 Mitglieder", exam: "📅 Nächste Klausur" }[s.counter] : s.name).join(" · ")}`), "",
+        "> Vorhandenes bleibt, gelöscht wird nichts. Bei den Bot-Kanälen setze ich die Rechte neu.",
+        "> `@everyone` verliert das Recht, alle zu pingen."].join("\n"))],
+        components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("setup:run").setLabel("Jetzt einrichten").setEmoji("⚡").setStyle(ButtonStyle.Success))] });
+    }
+    if (!i.isButton() || i.customId !== "setup:run") return false;
+    if (!i.memberPermissions?.has(P.Administrator)) return i.reply({ content: "❌ Nur Administratoren.", flags: 64 });
+    if (running) return i.reply({ content: "⏳ Die Einrichtung läuft schon.", flags: 64 });
+    const me = await i.guild.members.fetchMe();
+    if (!me.permissions.has(P.Administrator)) return i.reply({ content: "❌ Ich brauche das Recht **Administrator** – lade mich mit dem Link aus der Konsole neu ein.", flags: 64 });
+    running = true;
+    try {
+      const show = text => i.editReply({ embeds: [util.embed("🧰 Server wird eingerichtet", `⏳ ${text}\n\nDas dauert ein bis zwei Minuten.`)], components: [] }).catch(() => {});
+      await i.update({ embeds: [util.embed("🧰 Server wird eingerichtet", "⏳ Los geht's …")], components: [] });
+      const log = await run(i.guild, show);
+      await i.editReply({ embeds: [util.embed("✅ Server ist eingerichtet", [...log, "",
+        "**Jetzt noch du:**",
+        "• Dem Team die Rollen 🛡️ Admin und ⚔️ Moderator geben",
+        "• Fächer prüfen: `/fach hinzufuegen` und `/fach archivieren`",
+        "• Klausurtermine eintragen: `/klausur import` mit Foto vom Prüfungsplan",
+        "• Alte Standard-Kanäle löschen, falls du sie nicht brauchst"].join("\n"))], components: [] }).catch(() => {});
+    } catch (e) {
+      ctx.errors.log("/setup", e);
+      await i.editReply({ embeds: [util.embed("❌ Einrichtung abgebrochen", `${e.message}\n\nBehebe das und führ \`/setup\` nochmal aus – es geht da weiter, wo es aufgehört hat.`).setColor(0xe74c3c)], components: [] }).catch(() => {});
+    } finally { running = false; }
+    return true;
+  }
+
+  return { commands, handle, run, applySubject };
+};

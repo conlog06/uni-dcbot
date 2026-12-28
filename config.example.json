@@ -1,0 +1,51 @@
+{
+  "token": "BOT-TOKEN-HIER",
+  "guildId": "",
+  "mysql": {
+    "host": "",
+    "port": 3306,
+    "user": "",
+    "password": "",
+    "database": ""
+  },
+  "brand": {
+    "name": "Uni-Server",
+    "color": "#3B82F6",
+    "logo": "",
+    "activity": "den Klausurplan"
+  },
+  "roles": {
+    "ranks": {}
+  },
+  "channels": {},
+  "features": {
+    "welcome": true,
+    "automod": true,
+    "polls": true
+  },
+  "welcome": {
+    "image": true
+  },
+  "rules": [],
+  "security": {
+    "raidJoins": 15,
+    "raidSeconds": 30,
+    "lockMinutes": 15,
+    "maxMentions": 5
+  },
+  "warnings": {
+    "timeoutAt": 3,
+    "timeoutHours": 1,
+    "kickAt": 5,
+    "expireDays": 90
+  },
+  "automod": {
+    "blockInvites": true,
+    "blockLinks": false,
+    "allowedDomains": [],
+    "badWords": [],
+    "spamMessages": 5,
+    "spamSeconds": 6,
+    "timeoutMinutes": 5
+  }
+}

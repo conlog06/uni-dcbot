@@ -1,0 +1,23 @@
+{
+  "name": "uni-bot",
+  "version": "1.0.0",
+  "description": "Uni-Bot – richtet den Uni-Discord ein: Fächer, Klausurplan, Lern-Timer und Moderation",
+  "main": "index.js",
+  "private": true,
+  "scripts": {
+    "start": "node index.js",
+    "test": "node test/setup.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "discord.js": "^14.21.0",
+    "mysql2": "^3.27.0"
+  },
+  "optionalDependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "@tesseract.js-data/deu": "^1.0.0",
+    "tesseract.js": "^7.0.0"
+  }
+}
