@@ -148,12 +148,18 @@ module.exports = ctx => {
     return ctx.modules.uni.parseDate(date, /^\d{1,2}$/.test(t) ? `${t}:00` : t);
   }
 
-  /** Anstehende Termine; mit user nur die, bei denen er dabei ist oder die er erstellt hat */
+  /** Laufende und anstehende Termine; mit user nur die, bei denen er dabei ist oder die er erstellt hat */
   function overview(i, user) {
-    const list = open().filter(([, t]) => !user || t.host === user || t.users.includes(user));
+    const list = Object.entries(data.items).filter(([, t]) => ["open", "room"].includes(t.status)).sort((a, b) => a[1].at - b[1].at).filter(([, t]) => !user || t.host === user || t.users.includes(user));
     return { flags: 64, embeds: [util.embed(user ? "🙋 Deine Termine" : "📆 Lerntermine", list.length ? list.map(([no, t]) =>
-      `**${util.clean(t.topic)}** – <t:${unix(t)}:F>\n\`Nr. ${no}\` · ${t.users.length} dabei · https://discord.com/channels/${i.guildId}/${t.channel}/${t.message}`).join("\n\n").slice(0, 3900)
+      `**${util.clean(t.topic)}** – <t:${unix(t)}:F>${t.status === "room" ? (t.users.includes(i.user.id) ? `\n🔊 **Läuft:** <#${t.room}>` : "\n🔊 **Läuft** – im Termin auf **Noch teilnehmen** klicken") : ""}\n\`Nr. ${no}\` · ${t.users.length} dabei · https://discord.com/channels/${i.guildId}/${t.channel}/${t.message}`).join("\n\n").slice(0, 3900)
       : user ? "Du bist bei keinem Termin dabei." : "Noch nichts geplant.")] };
+  }
+
+  /** Private Antwort nach einer Minute wieder wegnehmen, damit sie sich unter dem Panel nicht stapeln */
+  function fade(i) {
+    setTimeout(() => i.deleteReply().catch(() => {}), MIN).unref();
+    return true;
   }
 
   /** Termin prüfen und posten (aus dem Formular oder /termine hinzufuegen) */
@@ -201,9 +207,9 @@ module.exports = ctx => {
     }
     if ((i.isButton() && i.customId.startsWith("termine:")) || (i.isModalSubmit() && i.customId === "termine:form")) {
       if (!ctx.modules.access.isStudent(i.member) && !await ranks.atLeast(i.member, "mod")) return reply("❌ Akzeptier zuerst die Regeln.");
-      if (i.isModalSubmit()) { const get = k => i.fields.getTextInputValue(k) || ""; return add(i, { topic: get("thema"), date: get("datum"), time: get("uhrzeit"), info: get("info") }); }
-      if (i.customId === "termine:list") return i.reply(overview(i));
-      if (i.customId === "termine:mine") return i.reply(overview(i, i.user.id));
+      if (i.isModalSubmit()) { const get = k => i.fields.getTextInputValue(k) || ""; return add(i, { topic: get("thema"), date: get("datum"), time: get("uhrzeit"), info: get("info") }).then(() => fade(i)); }
+      if (i.customId === "termine:list") { await i.reply(overview(i)); return fade(i); }
+      if (i.customId === "termine:mine") { await i.reply(overview(i, i.user.id)); return fade(i); }
       const field = (id, label, hint, max, required = true, style = TextInputStyle.Short) => new ActionRowBuilder().addComponents(
         new TextInputBuilder().setCustomId(id).setLabel(label).setPlaceholder(hint).setStyle(style).setMaxLength(max).setRequired(required));
       await i.showModal(new ModalBuilder().setCustomId("termine:form").setTitle("Lerntermin erstellen").addComponents(

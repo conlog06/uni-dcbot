@@ -303,6 +303,9 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   const mroom = channels.find(c => c.id === meet.room);
   assert(mroom.name === "📚 SQL üben" && mroom.parent_id === C.catVoice && store.get("tempVoice")[meet.room] === who.student.id);
   assert(sent.some(m => m.content?.includes(`<#${meet.room}>`) && m.content.includes(pal.id) && m.allowed_mentions.users.includes(pal.id)), "Teilnehmer erwähnt");
+  // Auch laufende Termine stehen in den Listen
+  assert.match(await press(who.student, "termine:mine"), new RegExp(`SQL üben[\\s\\S]*Läuft[\\s\\S]*${meet.room}`));
+  assert.match(await press(who.mod, "termine:list"), /SQL üben[\s\S]*Noch teilnehmen/); assert.match(await tm(pal, { sub: "liste" }), /Läuft/);
   // Nur Teilnehmer sehen den Raum, Nachzügler per Knopf
   const mv = m => g.channels.cache.get(meet.room).permissionsFor(m).has([P.ViewChannel, P.Connect]), other = as(R.member);
   assert(mv(who.student) && mv(pal) && !mv(other) && !mv(stranger) && mv(who.mod));
