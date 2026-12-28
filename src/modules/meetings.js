@@ -1,6 +1,7 @@
 // Lerntermine über das Panel (channels.meetingsPanel) oder /termine hinzufuegen|liste|absagen. Unter jedem Termin gibt es „Teilnehmen“.
 // Die Termine stehen in channels.meetings und verschwinden dort von selbst, sobald sie vorbei sind.
-// 5 Minuten vorher entsteht automatisch ein Lernraum und alle Teilnehmer werden erwähnt.
+// 5 Minuten vorher entsteht automatisch ein Lernraum, den nur die Teilnehmer sehen, und alle werden erwähnt.
+// Wer danach noch teilnimmt, bekommt den Raum auch zu sehen.
 "use strict";
 const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } = require("discord.js");
 
@@ -31,15 +32,15 @@ module.exports = ctx => {
   ];
 
   function card(no, t) {
-    const state = { room: `\n🔊 **Der Lernraum ist offen:** <#${t.room}>`, cancelled: "\n❌ **Abgesagt**" }[t.status] || "";
+    const state = { room: `\n🔊 **Der Lernraum ist offen:** <#${t.room}>\n> Nur Teilnehmer sehen ihn. Klick auf **Noch teilnehmen**, wenn du dazukommen willst.`, cancelled: "\n❌ **Abgesagt**" }[t.status] || "";
     const e = util.embed(`📆 ${t.topic}`.slice(0, 250), [
       `🕒 <t:${unix(t)}:F> (<t:${unix(t)}:R>)`, t.info ? `📝 ${util.clean(t.info)}` : "", `👤 Von <@${t.host}>`, "",
       `**Dabei (${t.users.length}):** ${t.users.slice(0, 80).map(u => `<@${u}>`).join(" ") || "noch niemand"}`, state,
-      t.status === "open" ? `\n> Der Lernraum öffnet sich 5 Minuten vorher von selbst. · Nr. ${no}` : ""].filter((x, n) => x || n === 3).join("\n"));
+      t.status === "open" ? `\n> Der Lernraum öffnet sich 5 Minuten vorher von selbst. Nur Teilnehmer sehen ihn. · Nr. ${no}` : ""].filter((x, n) => x || n === 3).join("\n"));
     if (t.status === "cancelled") e.setColor(0x777777);
-    return { embeds: [e], allowedMentions: { parse: [] }, components: t.status !== "open" ? [] : [new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`termin:join:${no}`).setLabel("Teilnehmen / Austragen").setEmoji("🙋").setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId(`termin:cancel:${no}`).setLabel("Absagen").setStyle(ButtonStyle.Secondary))] };
+    return { embeds: [e], allowedMentions: { parse: [] }, components: t.status === "cancelled" ? [] : [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`termin:join:${no}`).setLabel(t.status === "room" ? "Noch teilnehmen" : "Teilnehmen / Austragen").setEmoji("🙋").setStyle(ButtonStyle.Success),
+      ...t.status === "room" ? [] : [new ButtonBuilder().setCustomId(`termin:cancel:${no}`).setLabel("Absagen").setStyle(ButtonStyle.Secondary)])] };
   }
 
   /** Termin-Kanal; vor dem nächsten /setup gibt es ihn noch nicht, dann der Uni-Chat */
@@ -64,7 +65,7 @@ module.exports = ctx => {
 
   const panel = () => ({ embeds: [util.embed("📆 Zusammen lernen", [
     "Klick auf **Termin erstellen** und trag Thema, Datum und Uhrzeit ein. Andere sagen dann mit **Teilnehmen** zu.", "",
-    "> 5 Minuten vorher öffnet sich automatisch ein Lernraum, und alle Teilnehmer werden erwähnt."].join("\n")).setTimestamp(null)],
+    "> 5 Minuten vorher öffnet sich automatisch ein Lernraum. Nur Teilnehmer sehen ihn und werden erwähnt."].join("\n")).setTimestamp(null)],
     components: [new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId("termine:new").setLabel("Termin erstellen").setEmoji("➕").setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId("termine:list").setLabel("Alle Termine").setEmoji("📋").setStyle(ButtonStyle.Primary),
@@ -92,6 +93,16 @@ module.exports = ctx => {
     delete data.items[no]; save();
   }
 
+  /** Wer nicht mehr auf dem Server ist oder abgelehnt wurde, bekommt weder Erwähnung noch Zutritt */
+  async function present(t) {
+    const guild = await client.guilds.fetch(config.guildId), list = [];
+    for (const id of t.users) {
+      const m = await guild.members.fetch(id).catch(e => { if (e.code === 10007 || e.code === 10013) return null; throw e; });
+      if (m && (ctx.modules.access.isStudent(m) || await ranks.atLeast(m, "mod"))) list.push(id);
+    }
+    return list;
+  }
+
   let busy = false;
   async function tick(now = Date.now()) {
     if (busy) return;
@@ -100,9 +111,10 @@ module.exports = ctx => {
       for (const [no, t] of Object.entries(data.items)) {
         if (t.status === "open") {
           if (now < t.at - BEFORE) continue;
+          t.users = await present(t);
           if (!t.users.length || now > t.at + LATE) { await remove(no, t); continue; } // niemand dabei oder Bot war zu lange aus
           const owner = t.users.includes(t.host) ? t.host : t.users[0];
-          const room = await ctx.modules.tempvoice.openRoom(t.topic, owner, t.at + WAIT);
+          const room = await ctx.modules.tempvoice.openRoom(t.topic, owner, t.at + WAIT, t.users.slice(0, 80));
           if (!room) continue; // Fehler steht im Log, nächster Versuch beim nächsten Durchlauf
           t.status = "room"; t.room = room.id; save();
           await tell(t, `🔊 **${util.clean(t.topic)}** ${now < t.at ? `startet <t:${unix(t)}:R>` : "geht los"}! Euer Lernraum: ${room}`).catch(e => errors.log("Lerntermin", e));
@@ -167,13 +179,19 @@ module.exports = ctx => {
     const reply = content => i.reply({ content, flags: 64, allowedMentions: { parse: [] } });
     if (i.isButton() && i.customId.startsWith("termin:")) {
       const [, what, no] = i.customId.split(":"), t = data.items[no];
-      if (!t || t.status !== "open") return reply("Dieser Termin ist nicht mehr offen.");
+      if (!t || !(t.status === "open" || (t.status === "room" && what === "join"))) return reply("Dieser Termin ist nicht mehr offen.");
       if (!ctx.modules.access.isStudent(i.member) && !await ranks.atLeast(i.member, "mod")) return reply("❌ Akzeptier zuerst die Regeln.");
       if (what === "cancel") {
         if (!await mayCancel(i, t)) return reply("❌ Absagen kann nur, wer den Termin erstellt hat, oder das Team.");
         const done = await util.later(i);
         await cancel(no, t, i.user.id);
         return done("❌ Termin abgesagt.");
+      }
+      if (t.status === "room") {
+        const done = await util.later(i);
+        if (!await ctx.modules.tempvoice.admit(t.room, i.user.id)) return done("Der Lernraum ist schon wieder zu.");
+        if (!t.users.includes(i.user.id)) { t.users.push(i.user.id); save(); await refresh(no, t); }
+        return done(`🔊 Du bist dabei: <#${t.room}>`);
       }
       const n = t.users.indexOf(i.user.id);
       if (n >= 0) t.users.splice(n, 1); else t.users.push(i.user.id);

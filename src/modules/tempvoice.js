@@ -59,11 +59,15 @@ module.exports = ctx => {
   }
 
   /** Sprachkanal mit den Rechten der Kategorie anlegen, gehört dann ownerId */
-  async function make(guild, parent, name, ownerId, extra = {}) {
+  async function make(guild, parent, name, ownerId, extra = {}, guests = null) {
+    const closed = guests ? [config.roles.member, config.roles.bots] : []; // privater Raum: diese Rollen sehen ihn nicht
     const ch = await guild.channels.create({
       name: `📚 ${name}`.slice(0, 90), type: ChannelType.GuildVoice, parent: parent?.id, ...extra,
       permissionOverwrites: [
-        ...parent ? parent.permissionOverwrites.cache.map(o => ({ id: o.id, type: o.type, allow: o.allow, deny: o.deny })) : [],
+        ...parent ? parent.permissionOverwrites.cache.map(o => closed.includes(o.id)
+          ? { id: o.id, type: o.type, allow: o.allow.remove(P.ViewChannel, P.Connect), deny: o.deny.add(P.ViewChannel, P.Connect) }
+          : { id: o.id, type: o.type, allow: o.allow, deny: o.deny }) : [],
+        ...(guests || []).filter(id => id !== ownerId).map(id => ({ id, type: OverwriteType.Member, allow: [P.ViewChannel, P.Connect] })),
         { id: ownerId, type: OverwriteType.Member, allow: [P.ViewChannel, P.Connect, P.Speak, P.Stream, P.MoveMembers, P.MuteMembers, P.PrioritySpeaker] },
         // Bot steht schon in den Rechten der Kategorie
         ...parent?.permissionOverwrites.cache.has(client.user.id) ? [] : [{ id: client.user.id, type: OverwriteType.Member, allow: [P.ViewChannel, P.Connect, P.SendMessages, P.ManageChannels, P.MoveMembers, P.ManageRoles] }]
@@ -82,14 +86,22 @@ module.exports = ctx => {
     return ch;
   }
 
-  /** Raum für einen Lerntermin: bleibt bis keep stehen, auch wenn (noch) niemand drin ist */
-  async function openRoom(name, ownerId, keep) {
+  /** Raum für einen Lerntermin: nur für guests (und das Team) sichtbar, bleibt bis keep stehen, auch wenn (noch) niemand drin ist */
+  async function openRoom(name, ownerId, keep, guests) {
     const guild = await client.guilds.fetch(config.guildId);
-    const ch = await make(guild, guild.channels.cache.get(config.channels.catVoice), name, ownerId);
+    const ch = await make(guild, guild.channels.cache.get(config.channels.catVoice), name, ownerId, {}, guests);
     if (!ch) return null;
-    st(ch.id).keep = keep; save();
+    Object.assign(st(ch.id), { keep, locked: true, hidden: true }); save();
     await refresh(ch).catch(e => errors.log("Lernraum-Panel", e));
     return ch;
+  }
+
+  /** Nachträglicher Teilnehmer → true, wenn der Raum noch da ist und er jetzt rein darf */
+  async function admit(roomId, userId) {
+    const ch = rooms[roomId] && await util.channel(client, roomId);
+    if (!ch) return false;
+    await ch.permissionOverwrites.edit(userId, { ViewChannel: true, Connect: true }, { type: OverwriteType.Member });
+    return true;
   }
 
   const waiting = (id, now = Date.now()) => (state[id]?.keep || 0) > now;
@@ -221,7 +233,7 @@ module.exports = ctx => {
   }
 
   return {
-    commands, handle, create, openRoom, sweep,
+    commands, handle, create, openRoom, admit, sweep,
     events: {
       [Events.VoiceStateUpdate]: async (before, after) => {
         if (after.channelId && after.channelId === config.channels.tempVoiceCreate && before.channelId !== after.channelId && after.member && !after.member.user.bot) await create(after.member, after.channel);

@@ -21,7 +21,7 @@ Neue sehen nur Regeln und Ankündigungen. „Regeln akzeptieren“ gibt sofort d
 Wer **➕ Lernraum erstellen** betritt, bekommt einen eigenen Sprachkanal. Im Chat des Raums liegt ein Panel: Name, Plätze, sperren, verstecken, einladen, rauswerfen, übergeben, Lern-Timer. Alternativ `/voice`; `/voice panel` postet das Panel neu.
 
 ## Lerntermine
-In **➕・termin-erstellen** auf den Knopf klicken (oder `/termine hinzufuegen`): Der Bot postet einen Termin mit **Teilnehmen**-Knopf in **📆・lerntermine**. 5 Minuten vorher legt der Bot einen Lernraum an und erwähnt alle Teilnehmer. Bleibt der Raum leer, verschwindet er 30 Minuten nach Beginn. Ist der Termin vorbei, löscht der Bot ihn samt Erwähnungen, abgesagte nach spätestens 24 Stunden.
+In **➕・termin-erstellen** auf den Knopf klicken (oder `/termine hinzufuegen`): Der Bot postet einen Termin mit **Teilnehmen**-Knopf in **📆・lerntermine**. 5 Minuten vorher legt der Bot einen Lernraum an, den nur die Teilnehmer (und das Team) sehen, und erwähnt sie. Wer später noch auf **Noch teilnehmen** klickt, sieht ihn auch. Bleibt der Raum leer, verschwindet er 30 Minuten nach Beginn. Ist der Termin vorbei, löscht der Bot ihn samt Erwähnungen, abgesagte nach spätestens 24 Stunden.
 
 ## Anpassen
 - Klausurtermine: in Discord mit `/klausur`, Startwerte in `src/exams.js`

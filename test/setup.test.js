@@ -301,7 +301,11 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   const mroom = channels.find(c => c.id === meet.room);
   assert(mroom.name === "📚 SQL üben" && mroom.parent_id === C.catVoice && store.get("tempVoice")[meet.room] === who.student.id);
   assert(sent.some(m => m.content?.includes(`<#${meet.room}>`) && m.content.includes(pal.id) && m.allowed_mentions.users.includes(pal.id)), "Teilnehmer erwähnt");
-  assert.match(await tp(pal, "join"), /nicht mehr offen/);
+  // Nur Teilnehmer sehen den Raum, Nachzügler per Knopf
+  const mv = m => g.channels.cache.get(meet.room).permissionsFor(m).has([P.ViewChannel, P.Connect]), other = as(R.member);
+  assert(mv(who.student) && mv(pal) && !mv(other) && !mv(stranger) && mv(who.mod));
+  assert.match(await tp(stranger, "join"), /zuerst die Regeln/); assert.match(await tp(other, "join"), /Du bist dabei/); g.channels.cache.get(meet.room)._patch(mroom);
+  assert(mv(other) && meet.users.includes(other.id)); assert.match(await tp(who.student, "cancel"), /nicht mehr offen/);
   await tv.sweep(meet.at + 29 * 60e3); assert(channels.includes(mroom), "leerer Raum wartet");
   await tv.sweep(meet.at + 31 * 60e3); assert(!channels.includes(mroom), "danach weg"); g.channels.cache.delete(meet.room);
   const its = store.get("meetings").items, left = t => [t.message, ...(t.pings || []).map(p => p[1])].filter(k => messages.has(k)).length;
