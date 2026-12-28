@@ -76,32 +76,35 @@ module.exports = ctx => {
       const r = requests[i.user.id];
       if (r?.rejected) return reply("❌ Du wurdest abgelehnt. Wenn das ein Irrtum ist, melde dich bei einem Admin.");
       if (r?.busy) return reply("⏳ Einen Moment …"); // Doppelklick
+      const done = await util.later(i);
       const ch = await util.channel(client, config.channels.approvals);
-      if (!ch) return reply("❌ Der Kanal für Anfragen fehlt – ein Admin muss `/setup` nochmal ausführen.");
+      if (!ch) return done("❌ Der Kanal für Anfragen fehlt – ein Admin muss `/setup` nochmal ausführen.");
       const req = requests[i.user.id] = { at: Date.now(), created: i.user.createdTimestamp, tag: i.user.tag, channel: ch.id, busy: true };
       try {
-        if (!await admit(i.member, "Regeln akzeptiert")) { delete requests[i.user.id]; return reply("❌ Ich konnte dir die Rolle nicht geben – bitte melde dich bei einem Admin."); }
+        if (!await admit(i.member, "Regeln akzeptiert")) { delete requests[i.user.id]; return done("❌ Ich konnte dir die Rolle nicht geben – bitte melde dich bei einem Admin."); }
         const roles = [config.roles.ranks.owner, config.roles.ranks.admin].filter(id => ranks.isId(id) && i.guild.roles.cache.has(id));
         const msg = await ch.send({ ...card(i.user.id, req), content: roles.map(id => `<@&${id}>`).join(" ") || undefined, allowedMentions: { roles } });
         req.message = msg.id;
       } finally { delete req.busy; if (!req.message) delete requests[i.user.id]; save(); }
-      return reply("✅ Danke, du bist drin! Mit `/hilfe` siehst du, was der Bot kann.");
+      return done("✅ Danke, du bist drin! Mit `/hilfe` siehst du, was der Bot kann.");
     }
 
     if (i.isButton() && /^join:(ok|no):/.test(i.customId)) {
       if (!isAdmin(i)) return reply("❌ Das dürfen nur der Owner und Admins.");
       const [, what, id] = i.customId.split(":"), r = requests[id];
       if (!r?.message) return reply("Diese Anfrage ist schon erledigt.");
+      await i.deferUpdate();
+      const fail = content => i.followUp({ content, flags: 64 });
       const member = await i.guild.members.fetch(id).catch(() => null);
-      if (!member) { delete requests[id]; save(); await i.update(card(id, r, RESULT.left())); return true; }
+      if (!member) { delete requests[id]; save(); await i.editReply(card(id, r, RESULT.left())); return true; }
       if (what === "ok") {
-        if (!isStudent(member) && !await admit(member, `Bestätigt von ${i.user.tag}`)) return reply("❌ Ich konnte die Rolle nicht geben – meine Rolle muss über 🎓 Student stehen.");
+        if (!isStudent(member) && !await admit(member, `Bestätigt von ${i.user.tag}`)) return fail("❌ Ich konnte die Rolle nicht geben – meine Rolle muss über 🎓 Student stehen.");
         delete requests[id]; save();
       } else {
-        if (!await reject(member, i.user)) return reply("❌ Ich konnte die Rolle nicht entfernen – meine Rolle muss über 🎓 Student stehen.");
+        if (!await reject(member, i.user)) return fail("❌ Ich konnte die Rolle nicht entfernen – meine Rolle muss über 🎓 Student stehen.");
         await member.send(`✖️ Du hast keinen Zugang mehr zu **${i.guild.name}**. Wenn das ein Irrtum ist, melde dich bei einem Admin.`).catch(() => {});
       }
-      await i.update(card(id, r, RESULT[what](i.user)));
+      await i.editReply(card(id, r, RESULT[what](i.user)));
       return true;
     }
 
@@ -118,17 +121,18 @@ module.exports = ctx => {
     if (target.user.bot) return reply("❌ Bots bekommen automatisch die Rolle 🤖 Bot.");
     if (sub === "entfernen") {
       if (target.id === i.guild.ownerId) return reply("❌ Der Owner bleibt.");
-      const open = requests[target.id];
-      if (!await reject(target, i.user)) return reply("❌ Ich konnte die Rolle nicht entfernen – meine Rolle muss über 🎓 Student stehen.");
+      const open = requests[target.id], done = await util.later(i);
+      if (!await reject(target, i.user)) return done("❌ Ich konnte die Rolle nicht entfernen – meine Rolle muss über 🎓 Student stehen.");
       await close(target.id, open, RESULT.no(i.user));
-      return reply(`👋 ${target} sieht nur noch den Start-Bereich und kommt nur mit \`/student freischalten\` wieder rein.`);
+      return done(`👋 ${target} sieht nur noch den Start-Bereich und kommt nur mit \`/student freischalten\` wieder rein.`);
     }
     if (isStudent(target)) return reply("Diese Person ist schon freigeschaltet.");
-    if (!await admit(target, `Freigeschaltet von ${i.user.tag}`)) return reply("❌ Ich konnte die Rolle nicht geben – meine Rolle muss über 🎓 Student stehen.");
+    const done = await util.later(i);
+    if (!await admit(target, `Freigeschaltet von ${i.user.tag}`)) return done("❌ Ich konnte die Rolle nicht geben – meine Rolle muss über 🎓 Student stehen.");
     const r = requests[target.id];
     delete requests[target.id]; save();
     await close(target.id, r, RESULT.ok(i.user));
-    return reply(`✅ ${target} ist freigeschaltet.`);
+    return done(`✅ ${target} ist freigeschaltet.`);
   }
 
   /** Offene Anfragen neu posten, wenn ihr Kanal ersetzt wurde (/setup → alles löschen) */

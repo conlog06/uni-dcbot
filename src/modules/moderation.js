@@ -49,16 +49,17 @@ module.exports = ({ client, config, util }) => {
   async function handle(i) {
     if (i.isModalSubmit() && i.customId === "news:post") {
       if (!i.memberPermissions?.has(P.Administrator)) return i.reply({ content: "❌ Nur Admins.", flags: 64 });
+      const done = await util.later(i);
       const d = drafts.get(i.user.id) || {};
       drafts.delete(i.user.id);
       const ch = await util.channel(client, config.channels.news);
-      if (!ch) return i.reply({ content: "❌ Kein Ankündigungskanal – zuerst `/setup` ausführen.", flags: 64 });
+      if (!ch) return done("❌ Kein Ankündigungskanal – zuerst `/setup` ausführen.");
       const e = util.embed(i.fields.getTextInputValue("titel"), i.fields.getTextInputValue("text"));
       if (d.image) e.setImage(d.image);
       const all = d.ping === i.guildId;
       const msg = await ch.send({ content: d.ping ? (all ? "@everyone" : `<@&${d.ping}>`) : undefined, embeds: [e],
         allowedMentions: all ? { parse: ["everyone"] } : { roles: d.ping ? [d.ping] : [] } });
-      return i.reply({ content: `✅ Gepostet: ${msg.url}`, flags: 64 });
+      return done(`✅ Gepostet: ${msg.url}`);
     }
     if (!i.isChatInputCommand() || !commands.some(c => c.name === i.commandName)) return false;
     const name = i.commandName;
@@ -91,9 +92,10 @@ module.exports = ({ client, config, util }) => {
     if (name === "unban") {
       const id = i.options.getString("id").trim();
       if (!/^\d{15,}$/.test(id)) return reply("❌ Das ist keine Discord-ID.");
+      const done = await util.later(i);
       const ok = await i.guild.members.unban(id, `von ${i.user.tag}`).then(() => true, () => false);
       if (ok) await log(`🔓 ${i.user} hat <@${id}> entbannt.`, 0x2ecc71);
-      return reply(ok ? `🔓 <@${id}> ist entbannt.` : "❌ Diese Person ist nicht gebannt.");
+      return done(ok ? `🔓 <@${id}> ist entbannt.` : "❌ Diese Person ist nicht gebannt.");
     }
 
     const user = i.options.getUser("mitglied") || i.user, target = i.options.getMember("mitglied") || (user.id === i.user.id ? i.member : null);

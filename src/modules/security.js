@@ -81,9 +81,10 @@ module.exports = ({ client, config, store, util }) => {
   async function handle(i) {
     if (!i.isChatInputCommand() || i.commandName !== "lockdown") return false;
     if (!await ranks.atLeast(i.member, "mod")) return i.reply({ content: "❌ Erst ab Moderator.", flags: 64 });
+    const done = await util.later(i);
     const on = i.options.getString("status") === "on";
     await setLock(i.guild, on, on ? `Manuell von ${i.user}.` : `Beendet von ${i.user}.`);
-    return i.reply({ content: on ? "🚨 Lockdown an." : "✅ Lockdown aus.", flags: 64 });
+    return done(on ? "🚨 Lockdown an." : "✅ Lockdown aus.");
   }
 
   return {

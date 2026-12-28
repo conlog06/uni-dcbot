@@ -294,8 +294,9 @@ module.exports = ctx => {
         if (!e) return reply("❌ Diese Nummer gibt es nicht.");
         if (e.by !== i.user.id && !await ranks.atLeast(i.member, "mod")) return reply("❌ Löschen kann nur, wer es eingetragen hat, oder das Team.");
         delete exams.items[no]; save();
+        const done = await util.later(i);
         await refresh();
-        return reply(`🗑️ **${util.clean(e.name)}** gelöscht.`);
+        return done(`🗑️ **${util.clean(e.name)}** gelöscht.`);
       }
       const time = i.options.getString("uhrzeit"), at = parseDate(i.options.getString("datum"), time);
       if (at === null) return reply("❌ Datum wie `21.01.` oder `21.01.2027`, Uhrzeit wie `09:30`.");
@@ -303,8 +304,9 @@ module.exports = ctx => {
       const e = { name: i.options.getString("name"), at, time: !!time, room: i.options.getString("raum"), kind: i.options.getString("art") || "klausur", by: i.user.id };
       if (!addExam(e)) return reply("Der Termin steht schon im Plan.");
       save();
+      const done = await util.later(i);
       await refresh();
-      return reply(`✅ **${util.clean(e.name)}** eingetragen: <t:${Math.floor(at / 1000)}:${time ? "F" : "D"}>.`);
+      return done(`✅ **${util.clean(e.name)}** eingetragen: <t:${Math.floor(at / 1000)}:${time ? "F" : "D"}>.`);
     }
 
     // /lernen
@@ -318,8 +320,9 @@ module.exports = ctx => {
     if (sub === "stopp") {
       if (!running) return reply("Hier läuft kein Timer.");
       if (!running[1].users.includes(i.user.id) && running[1].host !== i.user.id) return reply("❌ Beenden kann nur, wer mitmacht.");
+      const done = await util.later(i);
       await stop(...running);
-      return reply("⏹️ Timer beendet.");
+      return done("⏹️ Timer beendet.");
     }
     return startTimer(i, i.options.getInteger("fokus") || 25, i.options.getInteger("pause") || 5, i.options.getInteger("runden") || 4);
   }
@@ -332,9 +335,10 @@ module.exports = ctx => {
     const voice = i.member.voice?.channel;
     const users = [...new Set([i.user.id, ...(voice ? voice.members.filter(m => !m.user.bot && allowed(m)).map(m => m.id) : [])])];
     const t = { channel: i.channelId, host: i.user.id, users, focus, pause, rounds, round: 1, done: 0, phase: "focus", until: Date.now() + focus * 60e3 };
+    const done = await util.later(i);
     const msg = await i.channel.send(timerView(t));
     timers[msg.id] = t; save();
-    return reply(`✅ Timer läuft: ${rounds} × ${focus} Minuten. Viel Erfolg!`);
+    return done(`✅ Timer läuft: ${rounds} × ${focus} Minuten. Viel Erfolg!`);
   }
 
   return {

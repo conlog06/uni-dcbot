@@ -24,6 +24,12 @@ module.exports = config => {
     try { return await client.channels.fetch(id); } catch { return null; }
   }
 
+  /** Discord sofort Bescheid geben (sonst nach 3 Sekunden „Unknown interaction“). Gibt die Funktion für die eigentliche, private Antwort zurück. */
+  async function later(i) {
+    await i.deferReply({ flags: 64 });
+    return content => i.editReply({ content, allowedMentions: { parse: [] } });
+  }
+
   /** Markdown entschärfen */
   function clean(s) {
     return String(s ?? "").replace(/([*_`~|>])/g, "\\$1");
@@ -59,7 +65,7 @@ module.exports = config => {
   }
 
   return {
-    color, embed, channel, clean, duration, members,
+    color, later, embed, channel, clean, duration, members,
     isStaff: member => hasRole(member, config.roles.staff)
   };
 };

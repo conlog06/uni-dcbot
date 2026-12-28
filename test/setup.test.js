@@ -134,11 +134,16 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   assert.equal(JSON.parse(fs.readFileSync(dir + "/config.json")).channels.rules, C.rules, "IDs gespeichert");
 
   // ---- Bedienung: Befehle, Knöpfe und Formulare über dieselben Handler wie im echten Bot
+  const slow = new Set();
   async function act(m, props) {
     const out = [];
-    const answer = async x => { out.push(typeof x === "string" ? x : x?.content || JSON.stringify(x?.embeds?.map(e => e.toJSON?.() || e) || "")); return { resource: { message: { id: id() } } }; };
+    // Discord wartet nur 3 Sekunden: Vor der ersten Antwort darf der Bot keine Anfrage an Discord schicken
+    const total = () => Object.values(calls).reduce((a, b) => a + b, 0), before = total();
+    let acked = false;
+    const ack = () => { if (!acked && total() - before > 0) slow.add(`${props.commandName || props.customId} ${props.opts?.sub || ""} (${total() - before})`); acked = true; };
+    const answer = async x => { ack(); out.push(typeof x === "string" ? x : x?.content || JSON.stringify(x?.embeds?.map(e => e.toJSON?.() || e) || "")); return { resource: { message: { id: id() } } }; };
     const i = { id: "i1", user: m.user, member: m, guild: g, guildId: G, client, memberPermissions: m.permissions, channelId: C.chat, channel: g.channels.cache.get(C.chat), locale: "de",
-      reply: answer, editReply: answer, followUp: answer, update: answer, deferReply: async () => {}, deferUpdate: async () => {}, showModal: async () => out.push("modal"),
+      reply: answer, editReply: answer, followUp: answer, update: answer, deferReply: async () => ack(), deferUpdate: async () => ack(), showModal: async () => { ack(); out.push("modal"); },
       isChatInputCommand: () => !!props.commandName, isButton: () => props.kind === "button", isStringSelectMenu: () => props.kind === "menu", isUserSelectMenu: () => props.kind === "users", isModalSubmit: () => props.kind === "modal", isAutocomplete: () => props.kind === "auto", respond: async l => out.push(l.map(x => x.name).join(",") || "leer"),
       fields: { getTextInputValue: k => props.input[k] }, ...props };
     const o = props.opts || {};
@@ -311,6 +316,8 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   assert(!lastIn(C.approvals).embeds[0].description.includes("⚠️"), lastIn(C.approvals).embeds[0].description);
   assert([...messages.values()].some(m => m.channel_id === C.approvals && m.embeds[0]?.description.includes(waiting.id)), "offene Anfrage ist mit umgezogen");
   assert.match(lastIn(C.exams).embeds[0].description, /Datenbanken/);
+
+  assert.deepEqual([...slow], [], "zu spät geantwortet");
 
   // ---- Willkommens-Bild
   const card = require(dir + "/src/welcomecard");

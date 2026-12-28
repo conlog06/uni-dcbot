@@ -132,23 +132,26 @@ module.exports = ({ client, config, store, util }) => {
   async function handle(i) {
     if (i.isChatInputCommand()) {
       if (i.commandName === "regelnpanel") {
+        const done = await util.later(i);
         await i.channel.send(rulesPanel(i.options.getString("text")));
-        return i.reply({ content: "✅ Gepostet.", flags: 64 });
+        return done("✅ Gepostet.");
       }
       if (i.commandName === "clear") {
         const n = i.options.getInteger("anzahl");
+        const done = await util.later(i);
         const deleted = await i.channel.bulkDelete(n, true).catch(() => null);
-        return i.reply({ content: `🧹 ${deleted ? deleted.size : 0} Nachrichten gelöscht (ältere als 14 Tage gehen nicht).`, flags: 64 });
+        return done(`🧹 ${deleted ? deleted.size : 0} Nachrichten gelöscht (ältere als 14 Tage gehen nicht).`);
       }
       if (i.commandName === "umfrage") {
         if (!config.features.polls) return i.reply({ content: "Umfragen sind deaktiviert.", flags: 64 });
         const opts = (i.options.getString("optionen") || "Ja;Nein").split(";").map(s => s.trim()).filter(Boolean).slice(0, 5);
         if (opts.length < 2) return i.reply({ content: "Mindestens 2 Antworten.", flags: 64 });
         const p = { question: i.options.getString("frage"), options: opts, votes: {}, end: Date.now() + (parseDuration(i.options.getString("dauer")) || 86400e3), channel: i.channelId };
+        const done = await util.later(i);
         const msg = await i.channel.send({ embeds: [pollEmbed(p)], components: [pollRow(p)] });
         polls[msg.id] = p;
         store.set("polls", polls);
-        return i.reply({ content: "✅ Umfrage gestartet.", flags: 64 });
+        return done("✅ Umfrage gestartet.");
       }
       return false;
     }

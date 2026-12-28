@@ -56,15 +56,17 @@ module.exports = ({ client, config, store, util }) => {
     if (i.commandName === "dwarn-entfernen") {
       const n = i.options.getInteger("nummer");
       if (!e.warns[n - 1]) return i.reply({ content: "Diese Nummer gibt es nicht.", flags: 64 });
+      const done = await util.later(i);
       const [w] = e.warns.splice(n - 1, 1);
       save();
       await log(`🗑️ ${i.user} hat Verwarnung „${util.clean(w.reason)}“ von <@${target.id}> entfernt.`);
-      return i.reply({ content: "🗑️ Entfernt.", flags: 64 });
+      return done("🗑️ Entfernt.");
     }
     // /dwarn
     if (target.user?.bot || target.bot) return i.reply({ content: "Bots verwarnen? 😄", flags: 64 });
     if (target.id === i.user.id) return i.reply({ content: "Dich selbst? 😄", flags: 64 });
     if (target.roles && await ranks.atLeast(target, "mod") && !await ranks.atLeast(i.member, "admin")) return i.reply({ content: "❌ Teammitglieder verwarnt nur Admin+.", flags: 64 });
+    const done = await util.later(i);
     const reason = i.options.getString("grund");
     e.warns.push({ reason, by: i.user.id, at: Date.now() });
     save();
@@ -82,7 +84,7 @@ module.exports = ({ client, config, store, util }) => {
     }
     if (!action.includes("Kick")) await target.send?.(`⚠️ Du hast auf **${i.guild.name}** eine Verwarnung bekommen: **${reason}**\nAktive Verwarnungen: ${count}. Ab ${c.timeoutAt} gibt es einen Timeout, ab ${c.kickAt} einen Kick.`).catch(() => {});
     await log(`${i.user} → <@${target.id}>: **${util.clean(reason)}** · aktiv: ${count}${action}`);
-    return i.reply({ content: `⚠️ ${target} verwarnt (${count} aktiv)${action}.`, flags: 64, allowedMentions: { parse: [] } });
+    return done(`⚠️ ${target} verwarnt (${count} aktiv)${action}.`);
   }
 
   return { commands, handle };
