@@ -25,7 +25,7 @@ Neue sehen nur Regeln und Ankündigungen. Ein Klick auf „Regeln akzeptieren“
 ## Befehle
 | Wer | Befehle |
 |---|---|
-| 🎓 Student | `/klausur import` `/klausur eintragen` `/klausur entfernen` `/klausur liste` `/lernen start` `/lernen stopp` `/lernen stand` `/umfrage` `/hilfe` `/userinfo` `/serverinfo` |
+| 🎓 Student | `/klausur import` `/klausur eintragen` `/klausur entfernen` `/klausur liste` `/lernen start` `/lernen stopp` `/lernen stand` `/umfrage` `/voice` `/hilfe` `/userinfo` `/serverinfo` |
 | ⚔️ Moderator+ | `/timeout` `/timeout-ende` `/dwarn` `/dwarns` `/dwarn-entfernen` `/notiz` `/notizen` `/clear` `/kick` `/ban` `/unban` `/lockdown` |
 | 🛡️ Admin | `/setup` `/student freischalten` `/student entfernen` `/student offen` `/ankuendigung` `/backup` `/regelnpanel` |
 

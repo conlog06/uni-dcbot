@@ -52,6 +52,7 @@ module.exports = ctx => {
     add(client.user.id, BOT);
     const hidden = () => add(everyone, [], [P.ViewChannel, P.Connect]);
     switch (access) {
+      case "stats": add(everyone, [P.ViewChannel], [P.Connect, P.SendMessages]); break;
       case "public": add(everyone, READ, NOWRITE); break;
       case "write":
         hidden(); add([member, config.roles.bots, ...t.mod], [...READ, ...WRITE]); add(t.mod, [P.ManageMessages]); break;
@@ -106,8 +107,8 @@ module.exports = ctx => {
   }
 
   async function ensureChannel(guild, spec, access, parent, t, stats) {
-    const type = spec.category ? ChannelType.GuildCategory : spec.voice ? ChannelType.GuildVoice : ChannelType.GuildText;
-    const name = spec.name;
+    const type = spec.category ? ChannelType.GuildCategory : spec.voice || spec.counter ? ChannelType.GuildVoice : ChannelType.GuildText;
+    const name = spec.counter ? mod("counters").names[spec.counter](guild) : spec.name;
     const same = c => !doomed.has(c.id) && (c.type === type || (type === ChannelType.GuildText && c.type === ChannelType.GuildAnnouncement));
     const saved = at(config.channels, spec.key);
     let ch = guild.channels.cache.get(saved);
@@ -280,7 +281,7 @@ module.exports = ctx => {
       const n = LAYOUT.reduce((a, c) => a + c.channels.length, 0);
       return i.reply({ flags: 64, embeds: [util.embed("🧰 Server einrichten", [
         `Ich lege **${ROLES.length} Rollen**, **${LAYOUT.length} Kategorien** und **${n} Kanäle** an und poste alle Panels:`, "",
-        ...LAYOUT.map(c => `**${c.name}**\n${c.channels.map(s => s.name).join(" · ")}`), "",
+        ...LAYOUT.map(c => `**${c.name}**\n${c.channels.map(s => s.counter ? { members: "👥 Mitglieder", exam: "📅 Nächste Klausur" }[s.counter] : s.name).join(" · ")}`), "",
         "> **⚡ Jetzt einrichten:** Vorhandenes bleibt, Fehlendes kommt dazu. Leere Standard-Kanäle von Discord und leere alte Bot-Kanäle lösche ich, dazu alte Bot-Rollen. Bei den Bot-Kanälen setze ich die Rechte neu.",
         "> **🗑️ Alles löschen & neu:** löscht **alle** bisherigen Kanäle samt Nachrichten und alle alten Rollen und baut den Server neu auf. Mitglieder bleiben, ebenso die Rollen aus diesem Aufbau und die von anderen Bots.",
         "> `@everyone` verliert das Recht, alle zu pingen."].join("\n"))],

@@ -118,6 +118,7 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
     ["rules", P.ViewChannel, all], ["rules", P.SendMessages, "admin"], ["news", P.SendMessages, "admin"],
     ["chat", P.ViewChannel, in_], ["chat", P.SendMessages, in_], ["exams", P.ViewChannel, in_], ["exams", P.SendMessages, "admin"],
     ["subject.bwl", P.SendMessages, in_], ["subject.db", P.AttachFiles, in_], ["subject.prog", P.CreatePublicThreads, in_], ["subject.rewe", P.ViewChannel, in_],
+    ["counters.exam", P.ViewChannel, all], ["counters.members", P.Connect, "admin"], ["tempVoiceCreate", P.Connect, in_],
     ["voice1", P.Speak, in_], ["voice2", P.Connect, in_],
     ["approvals", P.ViewChannel, "admin"], ["modLog", P.ViewChannel, "mod admin"], ["modLog", P.SendMessages, "admin"]
   ];
@@ -227,6 +228,15 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   assert.match(await act(who.student, { commandName: "dwarn", opts: { mitglied: who.mod, grund: "x" } }), /Moderator/);
   assert.match(await act(who.mod, { commandName: "timeout", opts: { mitglied: who.student, dauer: "10m", grund: "x" } }), /stummgeschaltet/);
   assert.match(await act(who.mod, { commandName: "dwarn", opts: { mitglied: who.student, grund: "x" } }), /verwarnt/);
+  // Live-Anzeige und eigener Lernraum (sperren sperrt Studenten wirklich aus)
+  const cn = ctx.modules.counters.names; assert.match(cn.exam(g), /^📅 In \d+ Tagen: Datenbanken$/); assert.match(cn.members(g), /Mitglieder: \d/);
+  store.get("tempVoice", {})[C.voice1] = who.student.id;
+  const room = g.channels.cache.get(C.voice1), gast2 = as(); Object.defineProperty(who.student, "voice", { value: { channel: room } });
+  const open = () => channels.find(c => c.id === C.voice1).permission_overwrites.some(o => o.id === R.member && BigInt(o.allow) & P.Connect);
+  const voice = (sub, more = {}) => act(who.student, { commandName: "voice", opts: { sub, ...more } });
+  assert(open()); await voice("sperren"); assert(!open()); await voice("entsperren"); assert(open());
+  assert.match(await voice("einladen", { mitglied: gast2 }), /noch nicht freigeschaltet/);
+  delete store.get("tempVoice")[C.voice1];
   assert.match(await act(who.student, { commandName: "umfrage", opts: { frage: "Lerntreffen?", optionen: "Mo;Di" } }), /gestartet/);
   for (const c of ["hilfe", "serverinfo", "userinfo", "setup"]) await act(who.admin, { commandName: c });
 

@@ -19,7 +19,12 @@ const MODULES = ["Datenbanken", "Grundlagen der BWL", "Grundlagen und Konzepte h
 // access:
 //   public   alle sehen & lesen (auch ohne Freischaltung)     write   Studenten lesen & schreiben     voice   Studenten reden
 //   log      Studenten lesen, nur der Bot schreibt            admin   nur Admins                      modlog  Moderator+ liest, nur der Bot schreibt
+//   stats    alle sehen, niemand kann rein (Live-Anzeige)
 const LAYOUT = [
+  { key: "catStats", name: "📊 ÜBERBLICK", access: "stats", channels: [
+    { key: "counters.exam", counter: "exam" },
+    { key: "counters.members", counter: "members" }
+  ] },
   { key: "catStart", name: "📌 START", access: "public", channels: [
     { key: "rules", name: "📜・regeln", topic: "Regeln akzeptieren, dann schaltet dich ein Admin frei" },
     { key: "news", name: "📢・ankündigungen", topic: "Wichtiges rund um Uni und Server", announcement: true }
@@ -36,6 +41,7 @@ const LAYOUT = [
     { key: "subject.rewe", name: "🧮・rechnungswesen", topic: "Fragen, Unterlagen, Links – alles zu Rechnungswesen" }
   ] },
   { key: "catVoice", name: "🔊 LERNRÄUME", access: "voice", channels: [
+    { key: "tempVoiceCreate", name: "➕ Lernraum erstellen", voice: true },
     { key: "voice1", name: "📚 Lernraum 1", voice: true },
     { key: "voice2", name: "📚 Lernraum 2", voice: true }
   ] },

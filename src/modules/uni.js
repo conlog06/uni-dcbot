@@ -81,6 +81,12 @@ module.exports = ctx => {
     }).join("\n\n").slice(0, 3700) : "Noch nichts eingetragen.") + "\n\n> Eintragen: `/klausur import` (Foto) oder `/klausur eintragen` · Erinnerung 14, 7, 3 und 1 Tag vorher und am Tag selbst")] };
   }
 
+  /** Nächster Eintrag im Plan: { name, days } oder null */
+  function next() {
+    const e = Object.values(exams.items).filter(x => daysUntil(x.at) >= 0).sort((a, b) => a.at - b.at)[0];
+    return e ? { name: e.name, days: daysUntil(e.at) } : null;
+  }
+
   const when = e => `<t:${Math.floor(e.at / 1000)}:${e.time ? "F" : "D"}>${e.end ? ` bis ${e.end} Uhr` : ""}${e.room ? ` · 📍 ${util.clean(e.room)}` : ""}${e.course ? ` · 🎓 ${util.clean(e.course)}` : ""}`;
 
   /** Eintragen; denselben Termin (Fach + Zeit + Studiengang) nicht doppelt */
@@ -327,7 +333,7 @@ module.exports = ctx => {
   }
 
   return {
-    commands, handle, refresh, seed, remind, tickTimers, parseDate, daysUntil,
+    commands, handle, refresh, next, seed, remind, tickTimers, parseDate, daysUntil,
     ready() {
       const safe = (name, fn) => () => fn().catch(e => errors.log(name, e));
       safe("Klausurplan", remind)();
