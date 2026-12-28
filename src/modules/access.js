@@ -136,8 +136,19 @@ module.exports = ctx => {
     return reply(`✅ ${target} ist freigeschaltet.`);
   }
 
+  /** Offene Anfragen neu posten, wenn ihr Kanal ersetzt wurde (/setup → alles löschen) */
+  async function repost() {
+    const ch = await util.channel(client, config.channels.approvals);
+    if (!ch) return;
+    for (const [id, r] of Object.entries(requests)) {
+      if (!r.message || r.channel === ch.id) continue;
+      const msg = await ch.send(card(id, r));
+      Object.assign(r, { channel: ch.id, message: msg.id }); save();
+    }
+  }
+
   return {
-    commands, handle, isStudent,
+    commands, handle, isStudent, repost,
     events: {
       [Events.GuildMemberRemove]: async m => {
         const r = requests[m.id];

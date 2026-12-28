@@ -141,7 +141,7 @@ module.exports = ({ client, config, util }) => {
   }
 
   return {
-    commands, handle,
+    commands, handle, snapshot, saveFile,
     ready() {
       // tägliches Auto-Backup
       const auto = async () => {

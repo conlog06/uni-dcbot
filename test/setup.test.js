@@ -39,8 +39,11 @@ function route(m, p, b) {
   if (p === "/users/@me") return { ...user(BOT, true), avatar: "abc" };
   if ((x = p.match(/^\/channels\/(\d+)\/messages(?:\/(\d+))?$/))) {
     if (m === "POST") { sent.push(b); const e = b.embeds || []; for (const k of e) assert((k.description || "").length <= 4096); const n = { id: id(), channel_id: x[1], author: user(BOT, true), content: "", embeds: e, components: b.components, attachments: [], mentions: [], mention_roles: [], timestamp: new Date().toISOString(), type: 0 }; messages.set(n.id, n); return n; }
-    const n = messages.get(x[2]); if (n && m === "PATCH") Object.assign(n, { embeds: b.embeds, components: b.components }); return n;
+    const n = messages.get(x[2]); if (n && n.channel_id !== x[1]) return undefined; if (n && m === "PATCH") Object.assign(n, { embeds: b.embeds, components: b.components }); return n;
   }
+  if ((x = p.match(/^\/channels\/(\d+)$/)) && m === "DELETE") {
+    if ([guild.rules_channel_id, guild.public_updates_channel_id].includes(x[1])) throw Error("Pflichtkanal der Community");
+    const n = channels.findIndex(c => c.id === x[1]); if (n < 0) return undefined; return channels.splice(n, 1)[0]; }
   if ((x = p.match(/^\/channels\/(\d+)$/))) { const c = channels.find(k => k.id === x[1]); if (m === "PATCH") { if (b.type === 5) assert(guild.features.includes("COMMUNITY")); Object.assign(c, b); if (b.permission_overwrites) c.permission_overwrites = b.permission_overwrites.map(o => ({ ...o, allow: String(o.allow), deny: String(o.deny) })); } return c; }
   if ((x = p.match(/^\/guilds\/\d+\/members\/(\d+)\/roles\/(\d+)$/)) && m === "PUT") { members.set(x[1], [...members.get(x[1]), x[2]]); return null; }
   if ((x = p.match(/^\/channels\/(\d+)\/permissions\/(\d+)$/)) && m === "PUT") {
@@ -252,6 +255,23 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   assert(!locked());
   assert.match(await act(who.student, { commandName: "umfrage", opts: { frage: "Lerntreffen?", optionen: "Mo;Di" } }), /gestartet/);
   for (const c of ["hilfe", "serverinfo", "userinfo", "setup"]) await act(who.admin, { commandName: c });
+
+  // ---- Alles löschen & neu
+  const boss = who.admin, oldIds = channels.map(c => c.id), wipeForm = t => act(boss, { kind: "modal", customId: "setup:wipe", input: { confirm: t } });
+  const waiting = as(); await send(waiting);
+  assert.match(await act(who.student, { kind: "modal", customId: "setup:wipe", input: { confirm: "LÖSCHEN" } }), /Nur Administratoren/);
+  assert.equal(await act(boss, { kind: "button", customId: "setup:wipe" }), "modal");
+  assert.match(await wipeForm("nein"), /nichts gelöscht/);
+  assert.deepEqual(channels.map(c => c.id), oldIds, "ohne Bestätigung bleibt alles");
+  await wipeForm("löschen");
+  assert(!channels.some(c => oldIds.includes(c.id)), "alle alten Kanäle weg");
+  const now = c => channels.some(k => k.id === c), subs = store.get("subjects").length;
+  assert.equal(channels.length, 52 + (subs - 4) * 4);
+  assert([C.rules, C.adminChat, C.exams, C.subjects.bwl.chat, C.counters.exam].every(now) && guild.rules_channel_id === C.rules);
+  assert.match(lastIn(C.adminChat).embeds[0].description, new RegExp(`${oldIds.length} alte`));
+  assert(!lastIn(C.adminChat).embeds[0].description.includes("⚠️"), lastIn(C.adminChat).embeds[0].description);
+  assert(lastIn(C.approvals).embeds[0].description.includes(waiting.id), "offene Anfrage ist mit umgezogen");
+  assert.match(lastIn(C.exams).embeds[0].description, /Datenbanken/);
 
   // ---- Willkommens-Bild
   const card = require(dir + "/src/welcomecard");

@@ -1,10 +1,11 @@
 // /setup (nur Admins): legt Rollen, Kategorien, Kanäle und Rechte aus src/layout.js an, postet alle Panels,
 // schaltet die Community-Funktion ein und trägt sämtliche IDs selbst in config.json ein.
-// Gefahrlos wiederholbar: Vorhandenes wird wiederverwendet, Fehlendes ergänzt. Gelöscht wird nie etwas.
+// Gefahrlos wiederholbar: Vorhandenes wird wiederverwendet, Fehlendes ergänzt. Gelöscht wird nur mit
+// dem Knopf „Alles löschen & neu“ (nach Bestätigung): erst entstehen die neuen Kanäle, dann verschwinden alle alten.
 "use strict";
 const {
   SlashCommandBuilder, PermissionFlagsBits: P, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle,
-  GuildFeature, GuildVerificationLevel, GuildExplicitContentFilter, GuildDefaultMessageNotifications, GuildSystemChannelFlags
+  ModalBuilder, TextInputBuilder, TextInputStyle, GuildFeature, GuildVerificationLevel, GuildExplicitContentFilter, GuildDefaultMessageNotifications, GuildSystemChannelFlags
 } = require("discord.js");
 const { ROLES, layout, subjectCategory } = require("../layout");
 
@@ -24,6 +25,7 @@ module.exports = ctx => {
   const ranks = require("../ranks")(config);
   const mod = name => ctx.modules[name];
   let running = false;
+  const doomed = new Set(); // alte Kanäle, die gleich gelöscht werden und nicht wiederverwendet werden dürfen
 
   const commands = [
     new SlashCommandBuilder().setName("setup").setDescription("Kompletten Server einrichten: Rollen, Channels, Rechte, Panels (nur Admins)")
@@ -113,7 +115,7 @@ module.exports = ctx => {
   async function ensureChannel(guild, spec, access, parent, t, stats) {
     const type = spec.category ? ChannelType.GuildCategory : spec.voice || spec.counter ? ChannelType.GuildVoice : ChannelType.GuildText;
     const name = spec.counter ? mod("counters").names[spec.counter](guild) : spec.name;
-    const same = c => c.type === type || (type === ChannelType.GuildText && c.type === ChannelType.GuildAnnouncement);
+    const same = c => !doomed.has(c.id) && (c.type === type || (type === ChannelType.GuildText && c.type === ChannelType.GuildAnnouncement));
     const saved = at(config.channels, spec.key);
     let ch = guild.channels.cache.get(saved);
     if (!ch || !same(ch)) ch = guild.channels.cache.find(c => same(c) && c.name === name);
@@ -164,6 +166,10 @@ module.exports = ctx => {
     await guild.edit({ afkChannel: ch.afk, afkTimeout: 300, systemChannel: ch.chat,
       systemChannelFlags: [GuildSystemChannelFlags.SuppressJoinNotifications, GuildSystemChannelFlags.SuppressGuildReminderNotifications],
       reason: "/setup" }).catch(e => log.push(`⚠️ AFK-/System-Kanal: ${e.message}`));
+    if (doomed.size && guild.features.includes(GuildFeature.Community)) {
+      // Discord lässt den Regel- und Update-Kanal erst löschen, wenn neue eingetragen sind
+      await guild.edit({ rulesChannel: ch.rules, publicUpdatesChannel: ch.adminChat, reason: "/setup" }).catch(e => log.push(`⚠️ Regel-Kanal: ${e.message}`));
+    }
     if (!guild.features.includes(GuildFeature.Community)) {
       try {
         await guild.edit({
@@ -232,7 +238,31 @@ module.exports = ctx => {
     return log;
   }
 
+  /** Alles neu: Aufbau sichern, neue Kanäle anlegen, dann alle vorher vorhandenen löschen */
+  async function reset(guild, by, progress = async () => {}) {
+    await progress("💾 Aufbau sichern …");
+    const file = mod("backup").saveFile(await mod("backup").snapshot(guild));
+    const old = [...(await guild.channels.fetch()).filter(Boolean).values()];
+    for (const c of old) doomed.add(c.id);
+    try {
+      const log = await run(guild, progress);
+      await mod("access").repost();
+      await progress("🗑️ Alte Kanäle löschen …");
+      let gone = 0;
+      const failed = [];
+      for (const c of old.sort((a, b) => (a.type === ChannelType.GuildCategory) - (b.type === ChannelType.GuildCategory))) { // Kategorien zuletzt
+        // 10003 = gibt es schon nicht mehr (z. B. leerer Lernraum)
+        await c.delete(`/setup: alles neu (von ${by.tag})`).then(() => gone++, e => e.code === 10003 ? gone++ : failed.push(c.name));
+      }
+      log.unshift(`🗑️ ${gone} alte Kategorien & Kanäle gelöscht`, `💾 Alter Aufbau gesichert: \`${file}\` (ohne Nachrichten)`);
+      if (failed.length) log.push(`⚠️ Nicht gelöscht: ${failed.join(", ").slice(0, 500)}`);
+      return log;
+    } finally { doomed.clear(); }
+  }
+
   // ---------------------------------------------------------------- Befehl
+
+  const CONFIRM = "LÖSCHEN";
 
   async function handle(i) {
     if (i.isChatInputCommand() && i.commandName === "setup") {
@@ -240,27 +270,41 @@ module.exports = ctx => {
       return i.reply({ flags: 64, embeds: [util.embed("🧰 Server einrichten", [
         `Ich lege **${ROLES.length} Rollen**, **${LAYOUT.length} Kategorien** und **${n} Kanäle** an und poste alle Panels:`, "",
         ...LAYOUT.map(c => `**${c.name}**\n${c.channels.map(s => s.counter ? { members: "👥 Mitglieder", exam: "📅 Nächste Klausur" }[s.counter] : s.name).join(" · ")}`), "",
-        "> Vorhandenes bleibt, gelöscht wird nichts. Bei den Bot-Kanälen setze ich die Rechte neu.",
+        "> **⚡ Jetzt einrichten:** Vorhandenes bleibt, Fehlendes kommt dazu. Bei den Bot-Kanälen setze ich die Rechte neu.",
+        "> **🗑️ Alles löschen & neu:** löscht **alle** bisherigen Kanäle samt Nachrichten und baut den Server neu auf. Rollen und Mitglieder bleiben.",
         "> `@everyone` verliert das Recht, alle zu pingen."].join("\n"))],
-        components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("setup:run").setLabel("Jetzt einrichten").setEmoji("⚡").setStyle(ButtonStyle.Success))] });
+        components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("setup:run").setLabel("Jetzt einrichten").setEmoji("⚡").setStyle(ButtonStyle.Success),
+          new ButtonBuilder().setCustomId("setup:wipe").setLabel("Alles löschen & neu").setEmoji("🗑️").setStyle(ButtonStyle.Danger))] });
     }
-    if (!i.isButton() || i.customId !== "setup:run") return false;
+    const wipe = i.isModalSubmit() && i.customId === "setup:wipe";
+    if (!wipe && !(i.isButton() && ["setup:run", "setup:wipe"].includes(i.customId))) return false;
     if (!i.memberPermissions?.has(P.Administrator)) return i.reply({ content: "❌ Nur Administratoren.", flags: 64 });
     if (running) return i.reply({ content: "⏳ Die Einrichtung läuft schon.", flags: 64 });
     const me = await i.guild.members.fetchMe();
     if (!me.permissions.has(P.Administrator)) return i.reply({ content: "❌ Ich brauche das Recht **Administrator** – lade mich mit dem Link aus der Konsole neu ein.", flags: 64 });
+    if (i.isButton() && i.customId === "setup:wipe") {
+      const n = i.guild.channels.cache.filter(c => !c.isThread()).size;
+      await i.showModal(new ModalBuilder().setCustomId("setup:wipe").setTitle(`${n} Kanäle endgültig löschen?`).addComponents(new ActionRowBuilder().addComponents(
+        new TextInputBuilder().setCustomId("confirm").setLabel(`Zum Bestätigen ${CONFIRM} eintippen`).setPlaceholder("Alle Nachrichten sind danach weg")
+          .setStyle(TextInputStyle.Short).setMaxLength(20).setRequired(true))));
+      return true;
+    }
+    if (wipe && i.fields.getTextInputValue("confirm").trim().toUpperCase() !== CONFIRM) return i.reply({ content: `Abgebrochen, nichts gelöscht. Zum Bestätigen musst du **${CONFIRM}** eintippen.`, flags: 64 });
     running = true;
     try {
       const show = text => i.editReply({ embeds: [util.embed("🧰 Server wird eingerichtet", `⏳ ${text}\n\nDas dauert ein bis zwei Minuten.`)], components: [] }).catch(() => {});
       await i.update({ embeds: [util.embed("🧰 Server wird eingerichtet", "⏳ Los geht's …")], components: [] });
-      const log = await run(i.guild, show);
-      await i.editReply({ embeds: [util.embed("✅ Server ist eingerichtet", [...log, "",
+      const log = wipe ? await reset(i.guild, i.user, show) : await run(i.guild, show);
+      const done = { embeds: [util.embed("✅ Server ist eingerichtet", [...log, "",
         "**Jetzt noch du:**",
         "• Dem Team die Rollen 🛡️ Admin und ⚔️ Moderator geben",
         "• Neue Leute bestätigen: Anfragen kommen in **🛂・anfragen**, nur Owner und Admins können freischalten",
         "• Fächer prüfen: `/fach hinzufuegen` und `/fach archivieren`",
         "• Klausurtermine eintragen: `/klausur import` mit Foto vom Prüfungsplan",
-        "• Alte Standard-Kanäle löschen, falls du sie nicht brauchst"].join("\n"))], components: [] }).catch(() => {});
+        "• Alte Standard-Kanäle löschen, falls du sie nicht brauchst"].filter(l => !wipe || !l.startsWith("• Alte")).join("\n").slice(0, 4000))], components: [] };
+      // Beim Neuaufbau ist der Kanal mit der Antwort weg → Ergebnis in den Admin-Chat
+      if (wipe) await (await util.channel(client, config.channels.adminChat))?.send({ content: `${i.user}`, ...done }).catch(e => ctx.errors.log("/setup Ergebnis", e));
+      else await i.editReply(done).catch(() => {});
     } catch (e) {
       ctx.errors.log("/setup", e);
       await i.editReply({ embeds: [util.embed("❌ Einrichtung abgebrochen", `${e.message}\n\nBehebe das und führ \`/setup\` nochmal aus – es geht da weiter, wo es aufgehört hat.`).setColor(0xe74c3c)], components: [] }).catch(() => {});
@@ -268,5 +312,5 @@ module.exports = ctx => {
     return true;
   }
 
-  return { commands, handle, run, applySubject };
+  return { commands, handle, run, reset, applySubject };
 };

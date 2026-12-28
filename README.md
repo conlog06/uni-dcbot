@@ -10,7 +10,9 @@ Richtet einen Uni-Discord mit einem Befehl komplett ein: Rollen, Channels, Recht
 4. **Einladen:** Der Bot schreibt den Einladungslink in die Konsole (mit Administrator-Recht).
 5. **`/setup`** in Discord ausführen und auf **⚡ Jetzt einrichten** klicken.
 
-`/setup` kann man beliebig oft wiederholen: Fehlendes wird ergänzt, gelöscht wird nichts. Bei den Bot-Kanälen setzt es die Rechte neu.
+`/setup` kann man beliebig oft wiederholen: Fehlendes wird ergänzt, bei den Bot-Kanälen setzt es die Rechte neu.
+
+**🗑️ Alles löschen & neu** in `/setup` löscht alle bisherigen Kanäle samt Nachrichten und baut den Server neu auf. Vorher muss man `LÖSCHEN` eintippen. Rollen, Mitglieder, Fächer und Klausurplan bleiben. Gesichert wird nur der Aufbau, nicht die Nachrichten.
 
 ## Zugang
 Neue sehen nur den Start-Bereich. „Regeln akzeptieren“ fragt Name und Studiengang ab und schickt eine Anfrage nach **🛂・anfragen**. Freischalten können nur der Owner und Admins, per Knopf oder mit `/student freischalten`. Moderatoren können das nicht.
