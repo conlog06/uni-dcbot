@@ -137,8 +137,8 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
     const out = [];
     const answer = async x => { out.push(typeof x === "string" ? x : x?.content || JSON.stringify(x?.embeds?.map(e => e.toJSON?.() || e) || "")); return { resource: { message: { id: id() } } }; };
     const i = { id: "i1", user: m.user, member: m, guild: g, guildId: G, client, memberPermissions: m.permissions, channelId: C.chat, channel: g.channels.cache.get(C.chat), locale: "de",
-      reply: answer, editReply: answer, followUp: answer, update: answer, deferReply: async () => {}, showModal: async () => out.push("modal"),
-      isChatInputCommand: () => !!props.commandName, isButton: () => props.kind === "button", isStringSelectMenu: () => props.kind === "menu", isUserSelectMenu: () => false, isModalSubmit: () => props.kind === "modal", isAutocomplete: () => props.kind === "auto", respond: async l => out.push(l.map(x => x.name).join(",") || "leer"),
+      reply: answer, editReply: answer, followUp: answer, update: answer, deferReply: async () => {}, deferUpdate: async () => {}, showModal: async () => out.push("modal"),
+      isChatInputCommand: () => !!props.commandName, isButton: () => props.kind === "button", isStringSelectMenu: () => props.kind === "menu", isUserSelectMenu: () => props.kind === "users", isModalSubmit: () => props.kind === "modal", isAutocomplete: () => props.kind === "auto", respond: async l => out.push(l.map(x => x.name).join(",") || "leer"),
       fields: { getTextInputValue: k => props.input[k] }, ...props };
     const o = props.opts || {};
     i.options = { getSubcommand: () => o.sub, getFocused: () => o.typed, getString: k => o[k] ?? null, getInteger: k => o[k] ?? null, getUser: k => o[k]?.user ?? null, getMember: k => o[k] ?? null, getRole: () => null, getAttachment: k => o[k] ?? null };
@@ -236,7 +236,38 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
   const voice = (sub, more = {}) => act(who.student, { commandName: "voice", opts: { sub, ...more } });
   assert(open()); await voice("sperren"); assert(!open()); await voice("entsperren"); assert(open());
   assert.match(await voice("einladen", { mitglied: gast2 }), /noch nicht freigeschaltet/);
-  delete store.get("tempVoice")[C.voice1];
+  delete store.get("tempVoice")[C.voice1]; delete store.get("tempVoiceState")[C.voice1];
+  // Lernraum erstellen → Panel im Raum, alles per Knopf
+  const tv = ctx.modules.tempvoice, host = as(R.member), friend = as(R.member), third = as(R.member);
+  await tv.create(host, g.channels.cache.get(C.tempVoiceCreate));
+  const rid = Object.keys(store.get("tempVoice"))[0], raw = () => channels.find(c => c.id === rid), rc = g.channels.cache.get(rid);
+  assert(raw().parent_id === C.catVoice && new Set(raw().permission_overwrites.map(o => o.id)).size === raw().permission_overwrites.length, "keine doppelten Rechte");
+  const pane = () => lastIn(rid).embeds[0].description; assert.match(pane(), /offen für alle/); assert.equal(lastIn(rid).components.length, 4);
+  const inside = new Map(); inside.filter = f => [...inside.values()].filter(f); Object.defineProperty(rc, "members", { value: inside }); inside.set(host.id, host);
+  const ui = (m, what, more = { kind: "button" }) => act(m, { customId: `room:${what}`, channel: rc, channelId: rid, ...more });
+  const perm = (who, bit) => { const o = raw().permission_overwrites.find(x => x.id === who); return BigInt(o?.allow || 0) & bit ? true : BigInt(o?.deny || 0) & bit ? false : null; };
+  assert.match(await ui(friend, "lock"), /gehört/); assert.equal(perm(R.member, P.Connect), true);
+  assert.match(await ui(host, "lock"), /🔒 Gesperrt/); assert.equal(perm(R.member, P.Connect), false);
+  assert.match(await ui(host, "invite", { kind: "users", values: [friend.id, gast2.id] }), /darf jetzt rein[\s\S]*noch nicht freigeschaltet/);
+  assert(perm(friend.id, P.Connect) === true && perm(gast2.id, P.Connect) === null);
+  assert.match(await ui(host, "kick", { kind: "users", values: [friend.id] }), /raus und gesperrt/); assert.equal(perm(friend.id, P.Connect), false);
+  assert.match(await ui(host, "kick", { kind: "users", values: [who.mod.id] }), /Teammitglieder/);
+  assert.match(await ui(host, "unlock"), /Wieder offen/); inside.set(third.id, third);
+  assert.match(await ui(host, "hide"), /Versteckt/); assert(perm(R.member, P.ViewChannel) === false && perm(third.id, P.ViewChannel) === true);
+  assert.match(await ui(host, "show"), /sichtbar/); assert.equal(perm(R.member, P.ViewChannel), true);
+  assert.match(await ui(host, "limit", { kind: "menu", values: ["5"] }), /Maximal 5/); assert.equal(raw().user_limit, 5);
+  assert.equal(await ui(host, "name"), "modal");
+  const rename = n => ui(host, "name", { kind: "modal", input: { name: n } });
+  assert.match(await rename("Datenbanken"), /Umbenannt/); assert.equal(raw().name, "📚 Datenbanken");
+  await rename("BWL"); assert.match(await rename("Rewe"), /nur 2 Umbenennungen/); assert.equal(raw().name, "📚 BWL");
+  assert.match(await ui(host, "timer"), /Timer läuft/); assert.match(await ui(host, "timer"), /schon ein Timer/);
+  for (const [k, t] of Object.entries(store.get("studyTimers"))) if (t.channel === rid) delete store.get("studyTimers")[k];
+  // Besitzer weg: nur wer im Raum sitzt, kann übernehmen
+  inside.delete(host.id); assert.match(await ui(friend, "owner"), /gehört/); assert.match(await ui(third, "lock"), /übernehmen/);
+  assert.match(await ui(third, "owner"), /jetzt Besitzer/); assert.equal(store.get("tempVoice")[rid], third.id); assert.match(await ui(host, "lock"), /gehört/);
+  assert.match(await ui(third, "newowner", { kind: "users", values: [host.id] }), /jetzt Besitzer/); assert.equal(store.get("tempVoice")[rid], host.id);
+  tv.events.channelDelete({ id: rid }); assert(!store.get("tempVoice")[rid] && !store.get("tempVoiceState")[rid]);
+  channels.splice(channels.indexOf(raw()), 1); g.channels.cache.delete(rid);
   assert.match(await act(who.student, { commandName: "umfrage", opts: { frage: "Lerntreffen?", optionen: "Mo;Di" } }), /gestartet/);
   for (const c of ["hilfe", "serverinfo", "userinfo", "setup"]) await act(who.admin, { commandName: c });
 

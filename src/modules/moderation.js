@@ -76,7 +76,7 @@ module.exports = ({ client, config, util }) => {
       return i.reply({ flags: 64, embeds: [util.embed(`🤖 ${config.brand.name}`, [
         "**📅 Klausuren** – `/klausur import` (Foto vom Plan) · `/klausur eintragen` · `/klausur liste`",
         "**⏱️ Lernen** – `/lernen start` · `/lernen stopp` · `/lernen stand`",
-        "**🔊 Eigener Lernraum** – „➕ Lernraum erstellen“ betreten, dann `/voice`",
+        "**🔊 Eigener Lernraum** – „➕ Lernraum erstellen“ betreten und im Chat des Raums das Panel benutzen",
         "**🗳️ Abstimmen** – `/umfrage`",
         "**ℹ️ Infos** – `/userinfo` · `/serverinfo`"].join("\n"))] });
     }

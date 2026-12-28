@@ -17,6 +17,9 @@ Nur für den Studiengang Wirtschaftsinformatik. Richtet den Discord mit einem Be
 ## Zugang
 Neue sehen nur Regeln und Ankündigungen. Ein Klick auf „Regeln akzeptieren“ schickt eine Anfrage nach **🛂・anfragen**. Freischalten können nur der Owner und Admins, per Knopf oder mit `/student freischalten`. Moderatoren können das nicht.
 
+## Eigene Lernräume
+Wer **➕ Lernraum erstellen** betritt, bekommt einen eigenen Sprachkanal. Im Chat des Raums liegt ein Panel: Name, Plätze, sperren, verstecken, einladen, rauswerfen, übergeben, Lern-Timer. Alternativ `/voice`; `/voice panel` postet das Panel neu.
+
 ## Anpassen
 - Klausurtermine: in Discord mit `/klausur`, Startwerte in `src/exams.js`
 - Rollen, Fächer und Channels: `src/layout.js`

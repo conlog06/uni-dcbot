@@ -321,19 +321,24 @@ module.exports = ctx => {
       await stop(...running);
       return reply("⏹️ Timer beendet.");
     }
-    if (running) return reply("Hier läuft schon ein Timer – klick dort auf **Mitmachen**.");
-    const focus = i.options.getInteger("fokus") || 25, pause = i.options.getInteger("pause") || 5, rounds = i.options.getInteger("runden") || 4;
+    return startTimer(i, i.options.getInteger("fokus") || 25, i.options.getInteger("pause") || 5, i.options.getInteger("runden") || 4);
+  }
+
+  /** Lern-Timer im aktuellen Kanal starten (/lernen start oder Knopf im Lernraum-Panel) */
+  async function startTimer(i, focus = 25, pause = 5, rounds = 4) {
+    const reply = content => i.reply({ content, flags: 64, allowedMentions: { parse: [] } });
+    if (Object.values(timers).some(t => t.channel === i.channelId)) return reply("Hier läuft schon ein Timer – klick dort auf **Mitmachen**.");
     // Wer mit im Sprachkanal sitzt, ist automatisch dabei
     const voice = i.member.voice?.channel;
     const users = [...new Set([i.user.id, ...(voice ? voice.members.filter(m => !m.user.bot && allowed(m)).map(m => m.id) : [])])];
     const t = { channel: i.channelId, host: i.user.id, users, focus, pause, rounds, round: 1, done: 0, phase: "focus", until: Date.now() + focus * 60e3 };
     const msg = await i.channel.send(timerView(t));
     timers[msg.id] = t; save();
-    return reply("✅ Timer läuft. Viel Erfolg!");
+    return reply(`✅ Timer läuft: ${rounds} × ${focus} Minuten. Viel Erfolg!`);
   }
 
   return {
-    commands, handle, refresh, next, seed, remind, tickTimers, parseDate, daysUntil,
+    commands, handle, startTimer, refresh, next, seed, remind, tickTimers, parseDate, daysUntil,
     ready() {
       const safe = (name, fn) => () => fn().catch(e => errors.log(name, e));
       safe("Klausurplan", remind)();
