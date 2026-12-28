@@ -124,7 +124,7 @@ module.exports = ({ client, config, store, util }) => {
     const text = custom ? custom.replace(/\\n/g, "\n") : `Willkommen auf **${config.brand.name}**! Damit sich hier alle wohlfühlen, gelten diese Regeln:\n\n`
       + rules.map((r, n) => `**${n + 1}.** ${r}`).join("\n\n");
     return {
-      embeds: [util.embed("📜 Regeln", text.slice(0, 3900) + "\n\n> Klicke auf **Regeln akzeptieren** und sag kurz, wer du bist. Danach schaltet dich ein Admin frei.").setTimestamp(null)],
+      embeds: [util.embed("📜 Regeln", text.slice(0, 3900) + "\n\n> Klicke auf **Regeln akzeptieren**. Danach schaltet dich ein Admin frei.").setTimestamp(null)],
       components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("rules:accept").setLabel("Regeln akzeptieren").setEmoji("✅").setStyle(ButtonStyle.Success))]
     };
   }

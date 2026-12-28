@@ -129,11 +129,10 @@ const srv = http.createServer((q, s) => { const d = []; q.on("data", c => d.push
     throw Error("nicht behandelt: " + (props.commandName || props.customId));
   }
   // Zugang: Regeln akzeptieren stellt nur eine Anfrage, nur Owner/Admin schalten frei
-  const studentRole = m => members.get(m.id).includes(R.member), form = { name: "Max Muster", course: "WI, 1. Semester", note: "" };
-  const press = (m, id) => act(m, { kind: "button", customId: id }), send = m => act(m, { kind: "modal", customId: "join:form", input: form });
+  const studentRole = m => members.get(m.id).includes(R.member);
+  const press = (m, id) => act(m, { kind: "button", customId: id }), send = m => press(m, "rules:accept");
   for (const c of ["umfrage", "hilfe", "klausur", "student"]) assert.match(await act(who.neu, { commandName: c, opts: { sub: "liste", frage: "x" } }), /nicht freigeschaltet/);
-  assert.equal(await press(who.neu, "rules:accept"), "modal");
-  assert.match(await send(who.neu), /Anfrage ist raus/);
+  assert.match(await send(who.neu), /Regeln akzeptiert/);
   assert(!studentRole(who.neu), "ohne Bestätigung keine Rolle");
   assert(sent.at(-1).content.includes(R.ranks.admin) && [...messages.values()].at(-1).channel_id === C.approvals);
   assert.match(await press(who.neu, "rules:accept"), /schon da/);

@@ -2,14 +2,14 @@
 // Anfragen landen in channels.approvals · Von Hand: /student freischalten|entfernen|offen
 // Bis dahin sieht man nur den Start-Bereich und kann keine Befehle benutzen.
 "use strict";
-const { SlashCommandBuilder, PermissionFlagsBits: P, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, Events } = require("discord.js");
+const { SlashCommandBuilder, PermissionFlagsBits: P, ActionRowBuilder, ButtonBuilder, ButtonStyle, Events } = require("discord.js");
 
 const WAIT = 24 * 3600e3; // so lange nach einer Ablehnung keine neue Anfrage
 
 module.exports = ctx => {
   const { client, config, store, util } = ctx;
   const ranks = require("../ranks")(config);
-  const requests = store.get("joinRequests", {}); // userId → { name, course, note, at, channel, message } oder { rejected: Zeitpunkt }
+  const requests = store.get("joinRequests", {}); // userId → { at, created, tag, channel, message } oder { rejected: Zeitpunkt }
   const save = () => store.set("joinRequests", requests);
   const isAdmin = i => i.guild.ownerId === i.user.id || !!i.memberPermissions?.has(P.Administrator);
   const isStudent = m => ranks.isId(config.roles.member) && !!m?.roles?.cache.has(config.roles.member);
@@ -25,10 +25,9 @@ module.exports = ctx => {
 
   function card(id, r, result) {
     const e = util.embed(result ? result.title : "🛂 Neue Anfrage", [
-      `<@${id}> möchte auf den Server.`, "",
-      `**Name:** ${util.clean(r.name)}`, `**Studiengang & Semester:** ${util.clean(r.course)}`, r.note ? `**Kennt hier:** ${util.clean(r.note)}` : "",
+      `<@${id}>${r.tag ? ` (${util.clean(r.tag)})` : ""} hat die Regeln akzeptiert und möchte rein.`,
       r.created ? `**Discord-Account:** erstellt <t:${Math.floor(r.created / 1000)}:R>${r.at - r.created < 7 * 86400e3 ? " ⚠️ **sehr neu**" : ""}` : "",
-      result ? `\n${result.text}` : "\n> Die Angaben sind nicht geprüft. Schalte nur frei, wen du kennst."].filter((x, n) => x || n === 1).join("\n"));
+      result ? `\n${result.text}` : "\n> Schalte nur frei, wen du kennst."].filter(Boolean).join("\n"));
     if (result) e.setColor(result.color);
     return { embeds: [e], allowedMentions: { parse: [] }, components: result ? [] : [new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(`join:ok:${id}`).setLabel("Freischalten").setEmoji("✅").setStyle(ButtonStyle.Success),
@@ -72,25 +71,15 @@ module.exports = ctx => {
       const r = requests[i.user.id];
       if (r?.message) return reply("⏳ Deine Anfrage ist schon da. Ein Admin schaut sie sich an.");
       if (r?.rejected && Date.now() - r.rejected < WAIT) return reply(`❌ Deine Anfrage wurde abgelehnt. Neu versuchen kannst du es <t:${Math.floor((r.rejected + WAIT) / 1000)}:R>.`);
-      const field = (id, label, hint, required = true) => new ActionRowBuilder().addComponents(
-        new TextInputBuilder().setCustomId(id).setLabel(label).setPlaceholder(hint).setStyle(TextInputStyle.Short).setMaxLength(100).setRequired(required));
-      await i.showModal(new ModalBuilder().setCustomId("join:form").setTitle("Zugang anfragen").addComponents(
-        field("name", "Wie heißt du?", "Vor- und Nachname"), field("course", "Studiengang und Semester", "z. B. Wirtschaftsinformatik, 1. Semester"),
-        field("note", "Wen kennst du hier?", "Hilft beim Freischalten", false)));
-      return true;
-    }
-
-    if (i.isModalSubmit() && i.customId === "join:form") {
-      if (isStudent(i.member)) return reply("Du bist schon freigeschaltet. ✅");
-      if (requests[i.user.id]?.message) return reply("⏳ Deine Anfrage ist schon da.");
       const ch = await util.channel(client, config.channels.approvals);
       if (!ch) return reply("❌ Der Kanal für Anfragen fehlt – ein Admin muss `/setup` nochmal ausführen.");
-      const get = k => String(i.fields.getTextInputValue(k) || "").trim();
-      const r = { name: get("name"), course: get("course"), note: get("note"), at: Date.now(), created: i.user.createdTimestamp, channel: ch.id };
+      // Sofort merken, damit ein Doppelklick keine zweite Anfrage stellt
+      const req = requests[i.user.id] = { at: Date.now(), created: i.user.createdTimestamp, tag: i.user.tag, channel: ch.id, message: "wird gesendet" };
       const roles = [config.roles.ranks.owner, config.roles.ranks.admin].filter(id => ranks.isId(id) && i.guild.roles.cache.has(id));
-      const msg = await ch.send({ ...card(i.user.id, r), content: roles.map(id => `<@&${id}>`).join(" ") || undefined, allowedMentions: { roles } });
-      requests[i.user.id] = { ...r, message: msg.id }; save();
-      return reply("📨 Deine Anfrage ist raus. Sobald ein Admin sie bestätigt, siehst du alle Kanäle.");
+      const msg = await ch.send({ ...card(i.user.id, req), content: roles.map(id => `<@&${id}>`).join(" ") || undefined, allowedMentions: { roles } })
+        .catch(e => { delete requests[i.user.id]; throw e; });
+      req.message = msg.id; save();
+      return reply("📨 Danke, Regeln akzeptiert! Sobald ein Admin sie bestätigt, siehst du alle Kanäle.");
     }
 
     if (i.isButton() && /^join:(ok|no):/.test(i.customId)) {
@@ -116,7 +105,7 @@ module.exports = ctx => {
     const sub = i.options.getSubcommand();
     if (sub === "offen") {
       const open = Object.entries(requests).filter(([, r]) => r.message);
-      return reply((open.length ? `🛂 **Offene Anfragen (${open.length})**\n${open.map(([id, r]) => `<@${id}> – ${util.clean(r.name)}, ${util.clean(r.course)} · https://discord.com/channels/${i.guildId}/${r.channel}/${r.message}`).join("\n")}` : "Keine offenen Anfragen.").slice(0, 1900));
+      return reply((open.length ? `🛂 **Offene Anfragen (${open.length})**\n${open.map(([id, r]) => `<@${id}> · https://discord.com/channels/${i.guildId}/${r.channel}/${r.message}`).join("\n")}` : "Keine offenen Anfragen.").slice(0, 1900));
     }
     if (!ranks.isId(config.roles.member)) return reply("❌ Zuerst `/setup` ausführen.");
     const target = i.options.getMember("mitglied");
